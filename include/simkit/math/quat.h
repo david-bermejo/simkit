@@ -1,0 +1,606 @@
+#pragma once
+
+#include "vec.h"
+
+#include <array>
+#include <cmath>
+#include <concepts>
+#include <cstddef>
+#include <type_traits>
+
+namespace simkit {
+
+// -----------------------------------------------------------------------------
+// Quaternion<T>: owning quaternion
+// -----------------------------------------------------------------------------
+template <typename T = double>
+class Quaternion {
+public:
+    using value_type = T;
+
+    constexpr Quaternion() noexcept = default;
+
+    constexpr Quaternion(T w, T x, T y, T z) noexcept
+        : data_{w, x, y, z}
+    {}
+
+    static constexpr std::size_t size() noexcept {
+        return 4;
+    }
+
+    static constexpr Quaternion identity() noexcept {
+        return Quaternion{T{1}, T{}, T{}, T{}};
+    }
+
+    static constexpr Quaternion zero() noexcept {
+        return Quaternion{T{}, T{}, T{}, T{}};
+    }
+
+    template <Vec3Readable V>
+        requires std::convertible_to<vec_value_t<V>, T>
+    static constexpr Quaternion pure(const V& v) noexcept {
+        return Quaternion{
+            T{},
+            static_cast<T>(v.x()),
+            static_cast<T>(v.y()),
+            static_cast<T>(v.z())
+        };
+    }
+
+    constexpr T& operator[](std::size_t i) noexcept {
+        return data_[i];
+    }
+
+    constexpr const T& operator[](std::size_t i) const noexcept {
+        return data_[i];
+    }
+
+    constexpr T* data() noexcept {
+        return data_.data();
+    }
+
+    constexpr const T* data() const noexcept {
+        return data_.data();
+    }
+
+    constexpr T& w() noexcept { return data_[0]; }
+    constexpr T& x() noexcept { return data_[1]; }
+    constexpr T& y() noexcept { return data_[2]; }
+    constexpr T& z() noexcept { return data_[3]; }
+
+    constexpr const T& w() const noexcept { return data_[0]; }
+    constexpr const T& x() const noexcept { return data_[1]; }
+    constexpr const T& y() const noexcept { return data_[2]; }
+    constexpr const T& z() const noexcept { return data_[3]; }
+    
+private:
+    std::array<T, 4> data_{T{1}, T{}, T{}, T{}};
+};
+
+using Quat = Quaternion<>;
+
+// -----------------------------------------------------------------------------
+// QuaternionView<T>: mutable non-owning quaternion view
+// -----------------------------------------------------------------------------
+
+template <typename T = double>
+class QuaternionView {
+public:
+    using value_type = T;
+
+    explicit constexpr QuaternionView(T* data) noexcept
+        : data_{data}
+    {}
+
+    explicit constexpr QuaternionView(Quaternion<T>& quat) noexcept
+        : data_{quat.data()}
+    {}
+
+    static constexpr std::size_t size() noexcept {
+        return 4;
+    }
+
+    constexpr T& operator[](std::size_t i) noexcept {
+        return data_[i];
+    }
+
+    constexpr const T& operator[](std::size_t i) const noexcept {
+        return data_[i];
+    }
+
+    constexpr T* data() noexcept {
+        return data_;
+    }
+
+    constexpr const T* data() const noexcept {
+        return data_;
+    }
+
+    constexpr T& w() noexcept { return data_[0]; }
+    constexpr T& x() noexcept { return data_[1]; }
+    constexpr T& y() noexcept { return data_[2]; }
+    constexpr T& z() noexcept { return data_[3]; }
+
+    constexpr const T& w() const noexcept { return data_[0]; }
+    constexpr const T& x() const noexcept { return data_[1]; }
+    constexpr const T& y() const noexcept { return data_[2]; }
+    constexpr const T& z() const noexcept { return data_[3]; }
+
+private:
+    T* data_;
+};
+
+using QuatView = QuaternionView<>;
+
+// -----------------------------------------------------------------------------
+// QuaternionConstView<T>: immutable non-owning quaternion view
+// -----------------------------------------------------------------------------
+
+template <typename T = double>
+class QuaternionConstView {
+public:
+    using value_type = T;
+
+    explicit constexpr QuaternionConstView(const T* data) noexcept
+        : data_{data}
+    {}
+
+    explicit constexpr QuaternionConstView(const Quaternion<T>& quat) noexcept
+        : data_{quat.data()}
+    {}
+
+    explicit constexpr QuaternionConstView(const QuaternionView<T>& quat) noexcept
+        : data_{quat.data()}
+    {}
+
+    static constexpr std::size_t size() noexcept {
+        return 4;
+    }
+
+    constexpr const T& operator[](std::size_t i) const noexcept {
+        return data_[i];
+    }
+
+    constexpr const T* data() const noexcept {
+        return data_;
+    }
+
+    constexpr const T& w() const noexcept { return data_[0]; }
+    constexpr const T& x() const noexcept { return data_[1]; }
+    constexpr const T& y() const noexcept { return data_[2]; }
+    constexpr const T& z() const noexcept { return data_[3]; }
+
+private:
+    const T* data_;
+};
+
+using QuatConstView = QuaternionConstView<>;
+
+// -----------------------------------------------------------------------------
+// Quaternion concepts and traits
+// -----------------------------------------------------------------------------
+
+template <typename Q>
+concept HasQuaternionTraits =
+    requires {
+        typename std::remove_cvref_t<Q>::value_type;
+
+        { std::remove_cvref_t<Q>::size() } -> std::same_as<std::size_t>;
+    } &&
+    (std::remove_cvref_t<Q>::size() == 4);
+
+template <typename Q>
+using quat_value_t = typename std::remove_cvref_t<Q>::value_type;
+
+template <typename Q>
+concept QuaternionReadable =
+    HasQuaternionTraits<Q> &&
+    requires(const Q& q) {
+        { q.w() } -> std::convertible_to<quat_value_t<Q>>;
+        { q.x() } -> std::convertible_to<quat_value_t<Q>>;
+        { q.y() } -> std::convertible_to<quat_value_t<Q>>;
+        { q.z() } -> std::convertible_to<quat_value_t<Q>>;
+        { q[0] } -> std::convertible_to<quat_value_t<Q>>;
+    };
+
+template <typename Q>
+concept QuaternionWritable =
+    QuaternionReadable<Q> &&
+    requires(Q& q, quat_value_t<Q> value) {
+        { q.w() } -> std::same_as<quat_value_t<Q>&>;
+        { q.x() } -> std::same_as<quat_value_t<Q>&>;
+        { q.y() } -> std::same_as<quat_value_t<Q>&>;
+        { q.z() } -> std::same_as<quat_value_t<Q>&>;
+        { q[0] } -> std::same_as<quat_value_t<Q>&>;
+
+        q.w() = value;
+        q.x() = value;
+        q.y() = value;
+        q.z() = value;
+        q[0] = value;
+    };
+
+template <typename Q>
+concept QuaternionAnyReadable =
+    HasQuaternionTraits<Q> &&
+    QuaternionReadable<Q>;
+
+template <typename Q>
+concept QuaternionAnyWritable =
+    HasQuaternionTraits<Q> &&
+    QuaternionWritable<Q>;
+
+template <typename A, typename B>
+concept SameQuaternionScalar =
+    HasQuaternionTraits<A> &&
+    HasQuaternionTraits<B> &&
+    std::same_as<quat_value_t<A>, quat_value_t<B>>;
+
+template <typename S, typename Q>
+concept QuaternionScalarCompatible =
+    HasQuaternionTraits<Q> &&
+    std::convertible_to<S, quat_value_t<Q>>;
+
+// -----------------------------------------------------------------------------
+// Basic quaternion operations
+// -----------------------------------------------------------------------------
+
+template <QuaternionWritable Q>
+constexpr void set_identity(Q& q) noexcept {
+    using T = quat_value_t<Q>;
+
+    q.w() = T{1};
+    q.x() = T{};
+    q.y() = T{};
+    q.z() = T{};
+}
+
+template <QuaternionWritable Q>
+constexpr void set_zero(Q& q) noexcept {
+    using T = quat_value_t<Q>;
+
+    q.w() = T{};
+    q.x() = T{};
+    q.y() = T{};
+    q.z() = T{};
+}
+
+template <QuaternionReadable Src, QuaternionWritable Dst>
+    requires SameQuaternionScalar<Src, Dst>
+constexpr void assign(const Src& src, Dst& dst) noexcept {
+    dst.w() = src.w();
+    dst.x() = src.x();
+    dst.y() = src.y();
+    dst.z() = src.z();
+}
+
+template <QuaternionReadable Q>
+[[nodiscard]] constexpr quat_value_t<Q> squared_norm(const Q& q) noexcept {
+    return q.w() * q.w()
+         + q.x() * q.x()
+         + q.y() * q.y()
+         + q.z() * q.z();
+}
+
+template <QuaternionReadable Q>
+    requires std::floating_point<quat_value_t<Q>>
+[[nodiscard]] inline quat_value_t<Q> norm(const Q& q) noexcept {
+    using std::sqrt;
+    return sqrt(squared_norm(q));
+}
+
+template <QuaternionWritable Q>
+    requires std::floating_point<quat_value_t<Q>>
+inline void normalize_in_place(Q& q) noexcept {
+    using T = quat_value_t<Q>;
+
+    const T inv_norm = T{1} / norm(q);
+
+    q.w() *= inv_norm;
+    q.x() *= inv_norm;
+    q.y() *= inv_norm;
+    q.z() *= inv_norm;
+}
+
+template <QuaternionReadable Q>
+    requires std::floating_point<quat_value_t<Q>>
+[[nodiscard]] inline auto normalized(const Q& q) noexcept {
+    Quaternion<quat_value_t<Q>> out{};
+    assign(q, out);
+    normalize_in_place(out);
+    return out;
+}
+
+template <QuaternionReadable Q, QuaternionWritable Out>
+    requires SameQuaternionScalar<Q, Out>
+constexpr void conjugate(const Q& q, Out& out) noexcept {
+    out.w() = q.w();
+    out.x() = -q.x();
+    out.y() = -q.y();
+    out.z() = -q.z();
+}
+
+template <QuaternionReadable Q>
+[[nodiscard]] constexpr auto conjugate(const Q& q) noexcept {
+    using T = quat_value_t<Q>;
+
+    return Quaternion<T>{
+        q.w(),
+        -q.x(),
+        -q.y(),
+        -q.z()
+    };
+}
+
+template <QuaternionReadable Q, QuaternionWritable Out>
+    requires SameQuaternionScalar<Q, Out> &&
+             std::floating_point<quat_value_t<Q>>
+inline void inverse(const Q& q, Out& out) noexcept {
+    using T = quat_value_t<Q>;
+
+    const T inv_n2 = T{1} / squared_norm(q);
+
+    out.w() =  q.w() * inv_n2;
+    out.x() = -q.x() * inv_n2;
+    out.y() = -q.y() * inv_n2;
+    out.z() = -q.z() * inv_n2;
+}
+
+template <QuaternionReadable Q>
+    requires std::floating_point<quat_value_t<Q>>
+[[nodiscard]] inline auto inverse(const Q& q) noexcept {
+    Quaternion<quat_value_t<Q>> out{};
+    inverse(q, out);
+    return out;
+}
+
+template <QuaternionReadable A, QuaternionReadable B, QuaternionWritable Out>
+    requires SameQuaternionScalar<A, B> &&
+             SameQuaternionScalar<A, Out>
+constexpr void multiply(const A& a, const B& b, Out& out) noexcept {
+    using T = quat_value_t<A>;
+
+    const T aw = a.w();
+    const T ax = a.x();
+    const T ay = a.y();
+    const T az = a.z();
+
+    const T bw = b.w();
+    const T bx = b.x();
+    const T by = b.y();
+    const T bz = b.z();
+
+    out.w() = aw*bw - ax*bx - ay*by - az*bz;
+    out.x() = aw*bx + ax*bw + ay*bz - az*by;
+    out.y() = aw*by - ax*bz + ay*bw + az*bx;
+    out.z() = aw*bz + ax*by - ay*bx + az*bw;
+}
+
+template <QuaternionReadable A, QuaternionReadable B>
+    requires SameQuaternionScalar<A, B>
+[[nodiscard]] constexpr auto multiply(const A& a, const B& b) noexcept {
+    using T = quat_value_t<A>;
+
+    const T aw = a.w();
+    const T ax = a.x();
+    const T ay = a.y();
+    const T az = a.z();
+
+    const T bw = b.w();
+    const T bx = b.x();
+    const T by = b.y();
+    const T bz = b.z();
+
+    return Quaternion<T>{
+        aw*bw - ax*bx - ay*by - az*bz,
+        aw*bx + ax*bw + ay*bz - az*by,
+        aw*by - ax*bz + ay*bw + az*bx,
+        aw*bz + ax*by - ay*bx + az*bw
+    };
+}
+
+template <QuaternionReadable Q, QuaternionWritable Out, typename S>
+    requires SameQuaternionScalar<Q, Out> &&
+             QuaternionScalarCompatible<S, Q>
+constexpr void scale(const Q& q, S scalar, Out& out) noexcept {
+    using T = quat_value_t<Q>;
+
+    const T s = static_cast<T>(scalar);
+
+    out.w() = q.w() * s;
+    out.x() = q.x() * s;
+    out.y() = q.y() * s;
+    out.z() = q.z() * s;
+}
+
+template <QuaternionWritable Q, typename S>
+    requires QuaternionScalarCompatible<S, Q>
+constexpr void scale_in_place(Q& q, S scalar) noexcept {
+    using T = quat_value_t<Q>;
+
+    const T s = static_cast<T>(scalar);
+
+    q.w() *= s;
+    q.x() *= s;
+    q.y() *= s;
+    q.z() *= s;
+}
+
+// q_dot = 1/2 * q ⊗ [0, omega_body]
+// Convention: q maps body -> inertial/world, omega_body is expressed in body axes.
+template <QuaternionReadable Q, Vec3Readable W, QuaternionWritable QDot>
+    requires std::same_as<quat_value_t<Q>, vec_value_t<W>> &&
+             SameQuaternionScalar<Q, QDot>
+constexpr void derivative_body_rates(
+    const Q& q,
+    const W& omega_body,
+    QDot& q_dot
+) noexcept {
+    using T = quat_value_t<Q>;
+
+    const T p = omega_body.x();
+    const T q_rate = omega_body.y();
+    const T r = omega_body.z();
+
+    q_dot.w() = T{0.5} * (-q.x()*p      - q.y()*q_rate - q.z()*r);
+    q_dot.x() = T{0.5} * ( q.w()*p      + q.y()*r      - q.z()*q_rate);
+    q_dot.y() = T{0.5} * ( q.w()*q_rate - q.x()*r      + q.z()*p);
+    q_dot.z() = T{0.5} * ( q.w()*r      + q.x()*q_rate - q.y()*p);
+}
+
+// Convention: q maps body/local -> world/inertial.
+template <QuaternionReadable Q, Vec3Readable V, Vec3Writable Out>
+    requires std::same_as<quat_value_t<Q>, vec_value_t<V>> &&
+             std::same_as<quat_value_t<Q>, vec_value_t<Out>>
+constexpr void rotate(const Q& q, const V& v, Out& out) noexcept {
+    using T = quat_value_t<Q>;
+
+    const T q0 = q.w();
+    const T q1 = q.x();
+    const T q2 = q.y();
+    const T q3 = q.z();
+
+    const T vx = v.x();
+    const T vy = v.y();
+    const T vz = v.z();
+
+    out.x() =
+        (T{1} - T{2}*(q2*q2 + q3*q3)) * vx
+      + (T{2}*(q1*q2 - q0*q3))        * vy
+      + (T{2}*(q1*q3 + q0*q2))        * vz;
+
+    out.y() =
+        (T{2}*(q1*q2 + q0*q3))        * vx
+      + (T{1} - T{2}*(q1*q1 + q3*q3)) * vy
+      + (T{2}*(q2*q3 - q0*q1))        * vz;
+
+    out.z() =
+        (T{2}*(q1*q3 - q0*q2))        * vx
+      + (T{2}*(q2*q3 + q0*q1))        * vy
+      + (T{1} - T{2}*(q1*q1 + q2*q2)) * vz;
+}
+
+template <QuaternionReadable Q, Vec3Readable V>
+    requires std::same_as<quat_value_t<Q>, vec_value_t<V>>
+[[nodiscard]] constexpr auto rotate(const Q& q, const V& v) noexcept {
+    Vec<3, quat_value_t<Q>> out{};
+    rotate(q, v, out);
+    return out;
+}
+
+// Inverse rotation = R(q)^T v.
+template <QuaternionReadable Q, Vec3Readable V, Vec3Writable Out>
+    requires std::same_as<quat_value_t<Q>, vec_value_t<V>> &&
+             std::same_as<quat_value_t<Q>, vec_value_t<Out>>
+constexpr void inverse_rotate(const Q& q, const V& v, Out& out) noexcept {
+    using T = quat_value_t<Q>;
+
+    const T q0 = q.w();
+    const T q1 = q.x();
+    const T q2 = q.y();
+    const T q3 = q.z();
+
+    const T vx = v.x();
+    const T vy = v.y();
+    const T vz = v.z();
+
+    const T r00 = T{1} - T{2}*(q2*q2 + q3*q3);
+    const T r01 = T{2}*(q1*q2 - q0*q3);
+    const T r02 = T{2}*(q1*q3 + q0*q2);
+
+    const T r10 = T{2}*(q1*q2 + q0*q3);
+    const T r11 = T{1} - T{2}*(q1*q1 + q3*q3);
+    const T r12 = T{2}*(q2*q3 - q0*q1);
+
+    const T r20 = T{2}*(q1*q3 - q0*q2);
+    const T r21 = T{2}*(q2*q3 + q0*q1);
+    const T r22 = T{1} - T{2}*(q1*q1 + q2*q2);
+
+    out.x() = r00*vx + r10*vy + r20*vz;
+    out.y() = r01*vx + r11*vy + r21*vz;
+    out.z() = r02*vx + r12*vy + r22*vz;
+}
+
+template <QuaternionReadable Q, Vec3Readable V>
+    requires std::same_as<quat_value_t<Q>, vec_value_t<V>>
+[[nodiscard]] constexpr auto inverse_rotate(const Q& q, const V& v) noexcept {
+    Vec<3, quat_value_t<Q>> out{};
+    inverse_rotate(q, v, out);
+    return out;
+}
+
+// -----------------------------------------------------------------------------
+// Quaternion operators
+// -----------------------------------------------------------------------------
+
+template <QuaternionReadable A, QuaternionReadable B>
+    requires SameQuaternionScalar<A, B>
+[[nodiscard]] constexpr auto operator*(const A& a, const B& b) noexcept {
+    return multiply(a, b);
+}
+
+template <QuaternionReadable Q, typename S>
+    requires QuaternionScalarCompatible<S, Q>
+[[nodiscard]] constexpr auto operator*(const Q& q, S scalar) noexcept {
+    Quaternion<quat_value_t<Q>> out{};
+    scale(q, scalar, out);
+    return out;
+}
+
+template <typename S, QuaternionReadable Q>
+    requires QuaternionScalarCompatible<S, Q>
+[[nodiscard]] constexpr auto operator*(S scalar, const Q& q) noexcept {
+    return q * scalar;
+}
+
+template <QuaternionReadable Q, typename S>
+    requires QuaternionScalarCompatible<S, Q>
+[[nodiscard]] constexpr auto operator/(const Q& q, S scalar) noexcept {
+    using T = quat_value_t<Q>;
+
+    const T s = static_cast<T>(scalar);
+
+    return Quaternion<T>{
+        q.w() / s,
+        q.x() / s,
+        q.y() / s,
+        q.z() / s
+    };
+}
+
+template <QuaternionWritable Q, typename S>
+    requires QuaternionScalarCompatible<S, Q>
+constexpr Q& operator*=(Q& q, S scalar) noexcept {
+    scale_in_place(q, scalar);
+    return q;
+}
+
+template <QuaternionWritable Q, typename S>
+    requires QuaternionScalarCompatible<S, Q>
+constexpr Q& operator/=(Q& q, S scalar) noexcept {
+    using T = quat_value_t<Q>;
+
+    const T s = static_cast<T>(scalar);
+
+    q.w() /= s;
+    q.x() /= s;
+    q.y() /= s;
+    q.z() /= s;
+
+    return q;
+}
+
+// -----------------------------------------------------------------------------
+// Static checks
+// -----------------------------------------------------------------------------
+
+static_assert(QuaternionReadable<Quat>);
+static_assert(QuaternionWritable<Quat>);
+
+static_assert(QuaternionReadable<QuatView>);
+static_assert(QuaternionWritable<QuatView>);
+
+static_assert(QuaternionReadable<QuatConstView>);
+static_assert(!QuaternionWritable<QuatConstView>);
+
+} // namespace simkit
