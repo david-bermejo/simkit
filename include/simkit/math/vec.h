@@ -5,6 +5,7 @@
 #include <concepts>
 #include <cmath>
 #include <type_traits>
+#include "numeric.h"
 
 namespace simkit {
 
@@ -54,13 +55,20 @@ public:
 
     constexpr Vec() noexcept = default;
 
-    constexpr Vec& operator=(const Vec& rhs) noexcept = default;
-
     template <typename... Args>
     requires (sizeof...(Args) == N && (std::convertible_to<Args, T> && ...))
     constexpr explicit Vec(Args... args) noexcept
         : data_{static_cast<T>(args)...}
     {}
+
+    template <typename Rhs>
+        requires detail::VecAssignableFrom<Rhs, N, T> &&
+                 (!std::same_as<std::remove_cvref_t<Rhs>, Vec>)
+    constexpr explicit Vec(const Rhs& rhs) noexcept {
+        detail::copy_vec_values<N, T>(rhs, data_.data());
+    }
+
+    constexpr Vec& operator=(const Vec& rhs) noexcept = default;
 
     constexpr T& operator[](std::size_t i) noexcept {
         return data_[i];
@@ -76,6 +84,46 @@ public:
 
     constexpr const T* data() const noexcept {
         return data_.data();
+    }
+
+    constexpr T* begin() noexcept {
+        return data_.data();
+    }
+
+    constexpr T* end() noexcept {
+        return data_.data() + N;
+    }
+
+    constexpr const T* begin() const noexcept {
+        return data_.data();
+    }
+
+    constexpr const T* end() const noexcept {
+        return data_.data() + N;
+    }
+
+    constexpr const T* cbegin() const noexcept {
+        return data_.data();
+    }
+
+    constexpr const T* cend() const noexcept {
+        return data_.data() + N;
+    }
+
+    constexpr T& front() noexcept {
+        return data_[0];
+    }
+
+    constexpr const T& front() const noexcept {
+        return data_[0];
+    }
+
+    constexpr T& back() noexcept {
+        return data_[N - 1];
+    }
+
+    constexpr const T& back() const noexcept {
+        return data_[N - 1];
     }
 
     static constexpr std::size_t size() noexcept {
@@ -118,6 +166,20 @@ public:
     constexpr Vec& operator=(const Rhs& rhs) noexcept {
         detail::copy_vec_values<N, T>(rhs, data_.data());
         return *this;
+    }
+
+    static constexpr Vec zero() noexcept {
+        return Vec{};
+    }
+
+    static constexpr Vec filled(T value) noexcept {
+        Vec out{};
+        
+        for (std::size_t i = 0; i < N; i++) {
+            out[i] = value;
+        }
+
+        return out;
     }
 
 private:
@@ -176,6 +238,46 @@ public:
 
     constexpr const T* data() const noexcept {
         return data_;
+    }
+
+    constexpr T* begin() noexcept {
+        return data_;
+    }
+
+    constexpr T* end() noexcept {
+        return data_ + N;
+    }
+
+    constexpr const T* begin() const noexcept {
+        return data_;
+    }
+
+    constexpr const T* end() const noexcept {
+        return data_ + N;
+    }
+
+    constexpr const T* cbegin() const noexcept {
+        return data_;
+    }
+
+    constexpr const T* cend() const noexcept {
+        return data_ + N;
+    }
+
+    constexpr T& front() noexcept {
+        return data_[0];
+    }
+
+    constexpr const T& front() const noexcept {
+        return data_[0];
+    }
+
+    constexpr T& back() noexcept {
+        return data_[N - 1];
+    }
+
+    constexpr const T& back() const noexcept {
+        return data_[N - 1];
     }
 
     static constexpr std::size_t size() noexcept {
@@ -267,6 +369,30 @@ public:
 
     constexpr const T* data() const noexcept {
         return data_;
+    }
+
+    constexpr const T* begin() const noexcept {
+        return data_;
+    }
+
+    constexpr const T* end() const noexcept {
+        return data_ + N;
+    }
+
+    constexpr const T* cbegin() const noexcept {
+        return data_;
+    }
+
+    constexpr const T* cend() const noexcept {
+        return data_ + N;
+    }
+
+    constexpr const T& front() const noexcept {
+        return data_[0];
+    }
+
+    constexpr const T& back() const noexcept {
+        return data_[N - 1];
     }
 
     static constexpr std::size_t size() noexcept {
@@ -430,6 +556,76 @@ constexpr void assign(const Src& src, Dst& dst) noexcept {
 template <VecAnyReadable A, VecAnyReadable B>
     requires SameVecSize<A, B> &&
              SameVecScalar<A, B>
+[[nodiscard]] constexpr vec_value_t<A> squared_distance(
+    const A& a,
+    const B& b
+) noexcept {
+    using T = vec_value_t<A>;
+    constexpr std::size_t N = vec_size_v<A>;
+
+    T out{};
+
+    for (std::size_t i = 0; i < N; ++i) {
+        const T d = a[i] - b[i];
+        out += d * d;
+    }
+
+    return out;
+}
+
+template <VecAnyReadable A, VecAnyReadable B>
+    requires SameVecSize<A, B> &&
+             SameVecScalar<A, B> &&
+             std::floating_point<vec_value_t<A>>
+[[nodiscard]] inline vec_value_t<A> distance(
+    const A& a,
+    const B& b
+) noexcept {
+    return std::sqrt(squared_distance(a, b));
+}
+
+template <VecAnyReadable V>
+    requires std::floating_point<vec_value_t<V>>
+[[nodiscard]] inline bool is_finite(const V& v) noexcept {
+    constexpr std::size_t N = vec_size_v<V>;
+
+    for (std::size_t i = 0; i < N; ++i) {
+        if (!std::isfinite(v[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+template <VecAnyReadable A, VecAnyReadable B>
+    requires SameVecSize<A, B> &&
+             SameVecScalar<A, B> &&
+             std::floating_point<vec_value_t<A>>
+[[nodiscard]] inline bool is_approx(
+    const A& a,
+    const B& b,
+    vec_value_t<A> tolerance = default_tolerance<vec_value_t<A>>()
+) noexcept {
+    return squared_distance(a, b) <= tolerance * tolerance;
+}
+
+template <VecAnyReadable V>
+    requires std::floating_point<vec_value_t<V>>
+[[nodiscard]] inline bool is_normalizable(
+    const V& v,
+    vec_value_t<V> tolerance = default_tolerance<vec_value_t<V>>()
+) noexcept {
+    if (!is_finite(v)) {
+        return false;
+    }
+
+    return norm(v) > tolerance;
+}
+
+template <VecAnyReadable A, VecAnyReadable B>
+    requires SameVecSize<A, B> &&
+             SameVecScalar<A, B>
 [[nodiscard]] constexpr vec_value_t<A> dot(const A& a, const B& b) noexcept {
     using T = vec_value_t<A>;
     constexpr std::size_t N = vec_size_v<A>;
@@ -451,8 +647,7 @@ template <VecAnyReadable V>
 template <VecAnyReadable V>
     requires std::floating_point<vec_value_t<V>>
 [[nodiscard]] inline vec_value_t<V> norm(const V& v) noexcept {
-    using std::sqrt;
-    return sqrt(squared_norm(v));
+    return std::sqrt(squared_norm(v));
 }
 
 template <VecAnyReadable A, VecAnyReadable B, VecAnyWritable Out>
@@ -498,7 +693,7 @@ constexpr void scale(const A& a, S scalar, Out& out) noexcept {
 
 template <VecAnyWritable V, typename S>
     requires VecScalarCompatible<S, V>
-constexpr void scale_in_place(V& v, S scalar) noexcept {
+constexpr void scale(V& v, S scalar) noexcept {
     using T = vec_value_t<V>;
     constexpr std::size_t N = vec_size_v<V>;
 
@@ -509,12 +704,28 @@ constexpr void scale_in_place(V& v, S scalar) noexcept {
     }
 }
 
+template <VecAnyReadable V, typename S>
+    requires VecScalarCompatible<S, V>
+[[nodiscard]] constexpr auto scaled(
+    const V& v,
+    S scalar
+) noexcept {
+    Vec<vec_size_v<V>, vec_value_t<V>> out{};
+    out = v;
+    scale(out, scalar);
+    return out;
+}
+
 template <VecAnyReadable A, VecAnyReadable B, VecAnyWritable Out>
     requires SameVecSize<A, B> &&
              SameVecSize<A, Out> &&
              SameVecScalar<A, B> &&
              SameVecScalar<A, Out>
-constexpr void hadamard(const A& a, const B& b, Out& out) noexcept {
+constexpr void elementwise_multiply(
+    const A& a,
+    const B& b,
+    Out& out
+) noexcept {
     constexpr std::size_t N = vec_size_v<A>;
 
     for (std::size_t i = 0; i < N; ++i) {
@@ -522,19 +733,90 @@ constexpr void hadamard(const A& a, const B& b, Out& out) noexcept {
     }
 }
 
-template <VecAnyWritable V>
-    requires std::floating_point<vec_value_t<V>>
-inline void normalize_in_place(V& v) noexcept {
-    const auto inv_norm = vec_value_t<V>{1} / norm(v);
-    v *= inv_norm;
+template <VecAnyReadable A, VecAnyReadable B>
+    requires SameVecSize<A, B> &&
+             SameVecScalar<A, B>
+[[nodiscard]] constexpr auto elementwise_multiply(
+    const A& a,
+    const B& b
+) noexcept {
+    Vec<vec_size_v<A>, vec_value_t<A>> out{};
+    elementwise_multiply(a, b, out);
+    return out;
+}
+
+template <VecAnyReadable A, VecAnyReadable B, VecAnyWritable Out>
+    requires SameVecSize<A, B> &&
+             SameVecSize<A, Out> &&
+             SameVecScalar<A, B> &&
+             SameVecScalar<A, Out>
+constexpr void elementwise_divide(
+    const A& a,
+    const B& b,
+    Out& out
+) noexcept {
+    constexpr std::size_t N = vec_size_v<A>;
+
+    for (std::size_t i = 0; i < N; ++i) {
+        out[i] = a[i] / b[i];
+    }
+}
+
+template <VecAnyReadable A, VecAnyReadable B>
+    requires SameVecSize<A, B> &&
+             SameVecScalar<A, B>
+[[nodiscard]] constexpr auto elementwise_divide(
+    const A& a,
+    const B& b
+) noexcept {
+    Vec<vec_size_v<A>, vec_value_t<A>> out{};
+    elementwise_divide(a, b, out);
+    return out;
 }
 
 template <VecAnyReadable V>
     requires std::floating_point<vec_value_t<V>>
-[[nodiscard]] inline auto normalized(const V& v) noexcept {
+[[nodiscard]] inline bool is_near_zero(
+    const V& v,
+    vec_value_t<V> tolerance = default_tolerance<vec_value_t<V>>()
+) noexcept {
+    return squared_norm(v) <= tolerance * tolerance;
+}
+
+template <VecAnyWritable V>
+    requires std::floating_point<vec_value_t<V>>
+[[nodiscard]] inline bool normalize(
+    V& v,
+    vec_value_t<V> tolerance = default_tolerance<vec_value_t<V>>()
+) noexcept {
+    using T = vec_value_t<V>;
+
+    if (!is_finite(v)) {
+        return false;
+    }
+
+    const T n = norm(v);
+
+    if (n <= tolerance) {
+        set_zero(v);
+        return false;
+    }
+
+    v *= (T{1} / n);
+    return true;
+}
+
+template <VecAnyReadable V>
+    requires std::floating_point<vec_value_t<V>>
+[[nodiscard]] inline auto normalized(
+    const V& v,
+    vec_value_t<V> tolerance = default_tolerance<vec_value_t<V>>()
+) noexcept {
     Vec<vec_size_v<V>, vec_value_t<V>> out{};
-    assign(v, out);
-    normalize_in_place(out);
+    out = v;
+
+    (void)normalize(out, tolerance);
+
     return out;
 }
 
@@ -567,6 +849,88 @@ template <Vec3Readable A, Vec3Readable B>
         a.z() * b.x() - a.x() * b.z(),
         a.x() * b.y() - a.y() * b.x()
     };
+}
+
+template <VecAnyWritable V>
+constexpr void clamp(
+    V& v,
+    vec_value_t<V> lower,
+    vec_value_t<V> upper
+) noexcept {
+    constexpr std::size_t N = vec_size_v<V>;
+
+    for (std::size_t i = 0; i < N; ++i) {
+        if (v[i] < lower) {
+            v[i] = lower;
+        } else if (v[i] > upper) {
+            v[i] = upper;
+        }
+    }
+}
+
+template <VecAnyReadable V>
+[[nodiscard]] constexpr auto clamped(
+    const V& v,
+    vec_value_t<V> lower,
+    vec_value_t<V> upper
+) noexcept {
+    Vec<vec_size_v<V>, vec_value_t<V>> out{};
+    out = v;
+    clamp(out, lower, upper);
+    return out;
+}
+
+template <VecAnyReadable V>
+[[nodiscard]] constexpr vec_value_t<V> min(
+    const V& v
+) noexcept {
+    using T = vec_value_t<V>;
+    constexpr std::size_t N = vec_size_v<V>;
+
+    T out = v[0];
+
+    for (std::size_t i = 1; i < N; ++i) {
+        if (v[i] < out) {
+            out = v[i];
+        }
+    }
+
+    return out;
+}
+
+template <VecAnyReadable V>
+[[nodiscard]] constexpr vec_value_t<V> max(
+    const V& v
+) noexcept {
+    using T = vec_value_t<V>;
+    constexpr std::size_t N = vec_size_v<V>;
+
+    T out = v[0];
+
+    for (std::size_t i = 1; i < N; ++i) {
+        if (v[i] > out) {
+            out = v[i];
+        }
+    }
+
+    return out;
+}
+
+template <VecAnyReadable V>
+[[nodiscard]] constexpr auto abs(
+    const V& v
+) noexcept {
+    using T = vec_value_t<V>;
+    constexpr std::size_t N = vec_size_v<V>;
+
+    Vec<N, T> out{};
+
+    for (std::size_t i = 0; i < N; ++i) {
+        using std::abs;
+        out[i] = abs(v[i]);
+    }
+
+    return out;
 }
 
 // -----------------------------------------------------------------------------
@@ -608,9 +972,7 @@ template <VecAnyReadable V>
 template <VecAnyReadable V, typename S>
     requires VecScalarCompatible<S, V>
 [[nodiscard]] constexpr auto operator*(const V& v, S scalar) noexcept {
-    Vec<vec_size_v<V>, vec_value_t<V>> out{};
-    scale(v, scalar, out);
-    return out;
+    return scaled(v, scalar);
 }
 
 template <typename S, VecAnyReadable V>
@@ -623,17 +985,8 @@ template <VecAnyReadable V, typename S>
     requires VecScalarCompatible<S, V>
 [[nodiscard]] constexpr auto operator/(const V& v, S scalar) noexcept {
     using T = vec_value_t<V>;
-    constexpr std::size_t N = vec_size_v<V>;
 
-    const T s = static_cast<T>(scalar);
-
-    Vec<N, T> out{};
-
-    for (std::size_t i = 0; i < N; ++i) {
-        out[i] = v[i] / s;
-    }
-
-    return out;
+    return scaled(v, T{1} / static_cast<T>(scalar));
 }
 
 template <VecAnyWritable Lhs, VecAnyReadable Rhs>
@@ -665,7 +1018,7 @@ constexpr Lhs& operator-=(Lhs& lhs, const Rhs& rhs) noexcept {
 template <VecAnyWritable V, typename S>
     requires VecScalarCompatible<S, V>
 constexpr V& operator*=(V& v, S scalar) noexcept {
-    scale_in_place(v, scalar);
+    scale(v, scalar);
     return v;
 }
 
@@ -682,6 +1035,34 @@ constexpr V& operator/=(V& v, S scalar) noexcept {
     }
 
     return v;
+}
+
+template <VecAnyReadable A, VecAnyReadable B>
+    requires SameVecSize<A, B> &&
+             SameVecScalar<A, B>
+[[nodiscard]] constexpr bool operator==(
+    const A& a,
+    const B& b
+) noexcept {
+    constexpr std::size_t N = vec_size_v<A>;
+
+    for (std::size_t i = 0; i < N; ++i) {
+        if (!(a[i] == b[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+template <VecAnyReadable A, VecAnyReadable B>
+    requires SameVecSize<A, B> &&
+             SameVecScalar<A, B>
+[[nodiscard]] constexpr bool operator!=(
+    const A& a,
+    const B& b
+) noexcept {
+    return !(a == b);
 }
 
 // -----------------------------------------------------------------------------

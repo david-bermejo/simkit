@@ -126,7 +126,6 @@ public:
         const Quat q_BI = normalized(q_BI_raw);
 
         // r_dot_I = v_I
-        assign(v_I, r_dot_I);
         r_dot_I = v_I;
 
         // v_dot_I = R_BI(q) * F_B / m + a_I
@@ -136,7 +135,7 @@ public:
             force_I / params_.mass
           + input.acceleration_I;
 
-        assign(acceleration_I, v_dot_I);
+        v_dot_I = acceleration_I;
 
         // q_dot_BI = 0.5 * q_BI ⊗ [0, omega_B]
         derivative_body_rates(q_BI, omega_B, q_dot_BI);
@@ -168,17 +167,16 @@ public:
     ) const noexcept {
         (void)t;
 
-        assign(positionView(x), output.position_I);
-        assign(velocityView(x), output.velocity_I);
-
+        
+        output.position_I = positionView(x);
+        output.velocity_I = velocityView(x);
         output.attitude_BI = normalized(attitudeView(x));
-
-        assign(angularVelocityView(x), output.angularVelocity_B);
+        output.angularVelocity_B = angularVelocityView(x);
     }
 
     void normalizeState() noexcept {
         auto q_BI = attitudeView(state());
-        normalizeQuaternionSafe(q_BI);
+        normalize(q_BI);
     }
 
 private:
@@ -233,22 +231,6 @@ private:
         x[WX] = 0.0;
         x[WY] = 0.0;
         x[WZ] = 0.0;
-    }
-
-    static void normalizeQuaternionSafe(QuatView q) noexcept {
-        const double n2 = squared_norm(q);
-
-        if (n2 <= 0.0) {
-            set_identity(q);
-            return;
-        }
-
-        const double invNorm = 1.0 / std::sqrt(n2);
-
-        q.w() *= invNorm;
-        q.x() *= invNorm;
-        q.y() *= invNorm;
-        q.z() *= invNorm;
     }
 
     template <Vec3Readable B, Vec3Writable X>
