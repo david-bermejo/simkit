@@ -10,84 +10,6 @@
 namespace simkit {
 
 // -----------------------------------------------------------------------------
-// HasSolverConfig
-// -----------------------------------------------------------------------------
-
-template <typename M>
-concept HasSolverConfig =
-    requires(const M& model) {
-        { model.solverConfig() } -> std::same_as<const SolverConfig&>;
-    };
-
-template <typename M>
-const SolverConfig& solverConfigOf(
-    const M& model,
-    const SolverConfig& systemSolverConfig
-) noexcept {
-    if constexpr (HasSolverConfig<M>) {
-        return model.solverConfig();
-    } else {
-        return systemSolverConfig;
-    }
-}
-
-// -----------------------------------------------------------------------------
-// executeDynamicModel
-// -----------------------------------------------------------------------------
-
-template <DynamicModel M>
-void executeDynamicModel(
-    M& model,
-    double t,
-    double dt,
-    const typename M::Input& input,
-    typename M::Output& output,
-    const SolverConfig& systemSolverConfig
-) {
-    const SolverConfig& solverConfig = solverConfigOf(model, systemSolverConfig);
-
-    if (solverConfig.stepMode != SolverStepMode::FixedStep) {
-        throw std::logic_error{
-            "AdaptiveStep solvers are not implemented yet."
-        };
-    }
-
-    const double nominalStep =
-        solverConfig.fixedStep > 0.0
-            ? solverConfig.fixedStep
-            : dt;
-
-    if (nominalStep <= 0.0) {
-        throw std::logic_error{
-            "Fixed-step solver requires a positive fixedStep."
-        };
-    }
-
-    double elapsed = 0.0;
-
-    while (elapsed < dt) {
-        const double remaining = dt - elapsed;
-        const double h = std::min(nominalStep, remaining);
-
-        integrate(
-            model,
-            t + elapsed,
-            h,
-            input,
-            solverConfig
-        );
-
-        elapsed += h;
-    }
-
-    model.output(
-        t + dt,
-        model.state(),
-        output
-    );
-}
-
-// -----------------------------------------------------------------------------
 // executeModel
 // -----------------------------------------------------------------------------
 
@@ -101,15 +23,22 @@ void executeModel(
     const SolverConfig& systemSolverConfig
 ) {
     if constexpr (DynamicModel<M>) {
-        executeDynamicModel(
+        integrate(
             model,
             t,
             dt,
             input,
-            output,
             systemSolverConfig
         );
+
+        model.output(
+            t + dt,
+            model.state(),
+            output
+        );
     } else if constexpr (DiscreteModel<M>) {
+        (void)systemSolverConfig;
+
         model.update(
             t,
             dt,
@@ -117,6 +46,9 @@ void executeModel(
             output
         );
     } else if constexpr (AlgebraicModel<M>) {
+        (void)dt;
+        (void)systemSolverConfig;
+
         model.evaluate(
             t,
             input,

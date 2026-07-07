@@ -9,6 +9,8 @@
 
 namespace simkit {
 
+struct MatTag {};
+
 // -----------------------------------------------------------------------------
 // Mat<Rows, Cols, T>: owning fixed-size row-major matrix
 // -----------------------------------------------------------------------------
@@ -20,6 +22,7 @@ class Mat {
 
 public:
     using value_type = T;
+    using mat_tag = MatTag;
 
     constexpr Mat() noexcept = default;
 
@@ -119,6 +122,7 @@ class MatView {
 
 public:
     using value_type = T;
+    using mat_tag = MatTag;
 
     explicit constexpr MatView(T* data) noexcept
         : data_{data}
@@ -207,6 +211,7 @@ class MatConstView {
 
 public:
     using value_type = T;
+    using mat_tag = MatTag;
 
     explicit constexpr MatConstView(const T* data) noexcept
         : data_{data}
@@ -268,12 +273,17 @@ using Mat4ConstViewT = MatConstView<4, 4, T>;
 template <typename M>
 concept HasMatTraits =
     requires {
+        typename std::remove_cvref_t<M>::mat_tag;
         typename std::remove_cvref_t<M>::value_type;
 
         { std::remove_cvref_t<M>::rows() } -> std::same_as<std::size_t>;
         { std::remove_cvref_t<M>::cols() } -> std::same_as<std::size_t>;
         { std::remove_cvref_t<M>::size() } -> std::same_as<std::size_t>;
-    };
+    } &&
+    std::same_as<
+        typename std::remove_cvref_t<M>::mat_tag,
+        MatTag
+    >;
 
 template <typename M>
 using mat_value_t = typename std::remove_cvref_t<M>::value_type;

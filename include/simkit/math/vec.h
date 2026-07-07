@@ -8,6 +8,38 @@
 
 namespace simkit {
 
+struct VecTag {};
+
+namespace detail {
+
+template <typename V, std::size_t N, typename T>
+concept VecAssignableFrom =
+    requires(const V& v, std::size_t i) {
+        typename std::remove_cvref_t<V>::vec_tag;
+        typename std::remove_cvref_t<V>::value_type;
+
+        { std::remove_cvref_t<V>::size() } -> std::same_as<std::size_t>;
+        { v[i] } -> std::convertible_to<T>;
+    } &&
+    std::same_as<
+        typename std::remove_cvref_t<V>::vec_tag,
+        VecTag
+    > &&
+    (std::remove_cvref_t<V>::size() == N) &&
+    std::same_as<
+        typename std::remove_cvref_t<V>::value_type,
+        T
+    >;
+
+template <std::size_t N, typename T, typename Src>
+constexpr void copy_vec_values(const Src& src, T* dst) noexcept {
+    for (std::size_t i = 0; i < N; ++i) {
+        dst[i] = src[i];
+    }
+}
+
+} // namespace detail
+
 // -----------------------------------------------------------------------------
 // Vec<N, T>: owning fixed-size vector
 // -----------------------------------------------------------------------------
@@ -18,8 +50,11 @@ class Vec {
 
 public:
     using value_type = T;
+    using vec_tag = VecTag;
 
     constexpr Vec() noexcept = default;
+
+    constexpr Vec& operator=(const Vec& rhs) noexcept = default;
 
     template <typename... Args>
     requires (sizeof...(Args) == N && (std::convertible_to<Args, T> && ...))
@@ -77,6 +112,14 @@ public:
         return data_[2];
     }
 
+    template <typename Rhs>
+        requires detail::VecAssignableFrom<Rhs, N, T> &&
+                 (!std::same_as<std::remove_cvref_t<Rhs>, Vec>)
+    constexpr Vec& operator=(const Rhs& rhs) noexcept {
+        detail::copy_vec_values<N, T>(rhs, data_.data());
+        return *this;
+    }
+
 private:
     std::array<T, N> data_{};
 };
@@ -104,6 +147,7 @@ class VecView {
 
 public:
     using value_type = T;
+    using vec_tag = VecTag;
 
     explicit constexpr VecView(T* data) noexcept
         : data_{data}
@@ -112,6 +156,11 @@ public:
     explicit constexpr VecView(Vec<N, T>& vec) noexcept
         : data_{vec.data()}
     {}
+
+    constexpr VecView& operator=(const VecView& rhs) noexcept {
+        detail::copy_vec_values<N, T>(rhs, data_);
+        return *this;
+    }
 
     constexpr T& operator[](std::size_t i) noexcept {
         return data_[i];
@@ -163,6 +212,14 @@ public:
         return data_[2];
     }
 
+    template <typename Rhs>
+        requires detail::VecAssignableFrom<Rhs, N, T> &&
+                 (!std::same_as<std::remove_cvref_t<Rhs>, VecView>)
+    constexpr VecView& operator=(const Rhs& rhs) noexcept {
+        detail::copy_vec_values<N, T>(rhs, data_);
+        return *this;
+    }
+
 private:
     T* data_;
 };
@@ -190,6 +247,7 @@ class VecConstView {
 
 public:
     using value_type = T;
+    using vec_tag = VecTag;
 
     explicit constexpr VecConstView(const T* data) noexcept
         : data_{data}
@@ -251,10 +309,15 @@ using Vec4ConstViewT = VecConstView<4, T>;
 template <typename V>
 concept HasVecTraits =
     requires {
+        typename std::remove_cvref_t<V>::vec_tag;
         typename std::remove_cvref_t<V>::value_type;
 
         { std::remove_cvref_t<V>::size() } -> std::same_as<std::size_t>;
-    };
+    } &&
+    std::same_as<
+        typename std::remove_cvref_t<V>::vec_tag,
+        VecTag
+    >;
 
 template <typename V>
 using vec_value_t = typename std::remove_cvref_t<V>::value_type;

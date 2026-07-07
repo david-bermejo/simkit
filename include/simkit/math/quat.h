@@ -10,6 +10,8 @@
 
 namespace simkit {
 
+struct QuaternionTag {};
+
 // -----------------------------------------------------------------------------
 // Quaternion<T>: owning quaternion
 // -----------------------------------------------------------------------------
@@ -17,6 +19,7 @@ template <typename T = double>
 class Quaternion {
 public:
     using value_type = T;
+    using quaternion_tag = QuaternionTag;
 
     constexpr Quaternion() noexcept = default;
 
@@ -87,6 +90,7 @@ template <typename T = double>
 class QuaternionView {
 public:
     using value_type = T;
+    using quaternion_tag = QuaternionTag;
 
     explicit constexpr QuaternionView(T* data) noexcept
         : data_{data}
@@ -140,6 +144,7 @@ template <typename T = double>
 class QuaternionConstView {
 public:
     using value_type = T;
+    using quaternion_tag = QuaternionTag;
 
     explicit constexpr QuaternionConstView(const T* data) noexcept
         : data_{data}
@@ -183,10 +188,15 @@ using QuatConstView = QuaternionConstView<>;
 template <typename Q>
 concept HasQuaternionTraits =
     requires {
+        typename std::remove_cvref_t<Q>::quaternion_tag;
         typename std::remove_cvref_t<Q>::value_type;
 
         { std::remove_cvref_t<Q>::size() } -> std::same_as<std::size_t>;
     } &&
+    std::same_as<
+        typename std::remove_cvref_t<Q>::quaternion_tag,
+        QuaternionTag
+    > &&
     (std::remove_cvref_t<Q>::size() == 4);
 
 template <typename Q>
