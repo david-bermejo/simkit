@@ -1,15 +1,54 @@
 #pragma once
 
 #include "vec.h"
+#include "numeric.h"
 
 #include <array>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <stdexcept>
 #include <type_traits>
 
 namespace simkit {
 
 struct MatTag {};
+
+namespace detail {
+
+template <typename M, std::size_t Rows, std::size_t Cols, typename T>
+concept MatAssignableFrom =
+    requires(const M& m, std::size_t r, std::size_t c, std::size_t i) {
+        typename std::remove_cvref_t<M>::mat_tag;
+        typename std::remove_cvref_t<M>::value_type;
+
+        { std::remove_cvref_t<M>::rows() } -> std::same_as<std::size_t>;
+        { std::remove_cvref_t<M>::cols() } -> std::same_as<std::size_t>;
+        { std::remove_cvref_t<M>::size() } -> std::same_as<std::size_t>;
+
+        { m(r, c) } -> std::convertible_to<T>;
+        { m[i] } -> std::convertible_to<T>;
+    } &&
+    std::same_as<
+        typename std::remove_cvref_t<M>::mat_tag,
+        MatTag
+    > &&
+    (std::remove_cvref_t<M>::rows() == Rows) &&
+    (std::remove_cvref_t<M>::cols() == Cols) &&
+    (std::remove_cvref_t<M>::size() == Rows * Cols) &&
+    std::same_as<
+        typename std::remove_cvref_t<M>::value_type,
+        T
+    >;
+
+template <std::size_t Size, typename T, typename Src>
+constexpr void copy_mat_values(const Src& src, T* dst) noexcept {
+    for (std::size_t i = 0; i < Size; ++i) {
+        dst[i] = src[i];
+    }
+}
+
+} // namespace detail
 
 // -----------------------------------------------------------------------------
 // Mat<Rows, Cols, T>: owning fixed-size row-major matrix
@@ -31,6 +70,23 @@ public:
     constexpr explicit Mat(Args... args) noexcept
         : data_{static_cast<T>(args)...}
     {}
+
+    template <typename Rhs>
+        requires detail::MatAssignableFrom<Rhs, Rows, Cols, T> &&
+                (!std::same_as<std::remove_cvref_t<Rhs>, Mat>)
+    constexpr explicit Mat(const Rhs& rhs) noexcept {
+        detail::copy_mat_values<Rows * Cols, T>(rhs, data_.data());
+    }
+
+    constexpr Mat& operator=(const Mat& rhs) noexcept = default;
+
+    template <typename Rhs>
+        requires detail::MatAssignableFrom<Rhs, Rows, Cols, T> &&
+                (!std::same_as<std::remove_cvref_t<Rhs>, Mat>)
+    constexpr Mat& operator=(const Rhs& rhs) noexcept {
+        detail::copy_mat_values<Rows * Cols, T>(rhs, data_.data());
+        return *this;
+    }
 
     constexpr T& operator()(std::size_t row, std::size_t col) noexcept {
         return data_[row * Cols + col];
@@ -54,6 +110,46 @@ public:
 
     constexpr const T* data() const noexcept {
         return data_.data();
+    }
+
+    constexpr T* begin() noexcept {
+        return data_.data();
+    }
+
+    constexpr T* end() noexcept {
+        return data_.data() + Rows * Cols;
+    }
+
+    constexpr const T* begin() const noexcept {
+        return data_.data();
+    }
+
+    constexpr const T* end() const noexcept {
+        return data_.data() + Rows * Cols;
+    }
+
+    constexpr const T* cbegin() const noexcept {
+        return data_.data();
+    }
+
+    constexpr const T* cend() const noexcept {
+        return data_.data() + Rows * Cols;
+    }
+
+    constexpr T& front() noexcept {
+        return data_[0];
+    }
+
+    constexpr const T& front() const noexcept {
+        return data_[0];
+    }
+
+    constexpr T& back() noexcept {
+        return data_[Rows * Cols - 1];
+    }
+
+    constexpr const T& back() const noexcept {
+        return data_[Rows * Cols - 1];
     }
 
     static constexpr std::size_t rows() noexcept {
@@ -90,6 +186,16 @@ public:
 
     static constexpr Mat zero() noexcept {
         return Mat{};
+    }
+
+    static constexpr Mat filled(T value) noexcept {
+        Mat out{};
+
+        for (std::size_t i = 0; i < Rows * Cols; ++i) {
+            out[i] = value;
+        }
+
+        return out;
     }
 
 private:
@@ -132,6 +238,19 @@ public:
         : data_{mat.data()}
     {}
 
+    constexpr MatView& operator=(const MatView& rhs) noexcept {
+        detail::copy_mat_values<Rows * Cols, T>(rhs, data_);
+        return *this;
+    }
+
+    template <typename Rhs>
+        requires detail::MatAssignableFrom<Rhs, Rows, Cols, T> &&
+                (!std::same_as<std::remove_cvref_t<Rhs>, MatView>)
+    constexpr MatView& operator=(const Rhs& rhs) noexcept {
+        detail::copy_mat_values<Rows * Cols, T>(rhs, data_);
+        return *this;
+    }
+
     constexpr T& operator()(std::size_t row, std::size_t col) noexcept {
         return data_[row * Cols + col];
     }
@@ -154,6 +273,46 @@ public:
 
     constexpr const T* data() const noexcept {
         return data_;
+    }
+
+    constexpr T* begin() noexcept {
+        return data_;
+    }
+
+    constexpr T* end() noexcept {
+        return data_ + Rows * Cols;
+    }
+
+    constexpr const T* begin() const noexcept {
+        return data_;
+    }
+
+    constexpr const T* end() const noexcept {
+        return data_ + Rows * Cols;
+    }
+
+    constexpr const T* cbegin() const noexcept {
+        return data_;
+    }
+
+    constexpr const T* cend() const noexcept {
+        return data_ + Rows * Cols;
+    }
+
+    constexpr T& front() noexcept {
+        return data_[0];
+    }
+
+    constexpr const T& front() const noexcept {
+        return data_[0];
+    }
+
+    constexpr T& back() noexcept {
+        return data_[Rows * Cols - 1];
+    }
+
+    constexpr const T& back() const noexcept {
+        return data_[Rows * Cols - 1];
     }
 
     static constexpr std::size_t rows() noexcept {
@@ -235,6 +394,30 @@ public:
 
     constexpr const T* data() const noexcept {
         return data_;
+    }
+
+    constexpr const T* begin() const noexcept {
+        return data_;
+    }
+
+    constexpr const T* end() const noexcept {
+        return data_ + Rows * Cols;
+    }
+
+    constexpr const T* cbegin() const noexcept {
+        return data_;
+    }
+
+    constexpr const T* cend() const noexcept {
+        return data_ + Rows * Cols;
+    }
+
+    constexpr const T& front() const noexcept {
+        return data_[0];
+    }
+
+    constexpr const T& back() const noexcept {
+        return data_[Rows * Cols - 1];
     }
 
     static constexpr std::size_t rows() noexcept {
@@ -347,8 +530,108 @@ concept MatScalarCompatible =
     std::convertible_to<S, mat_value_t<M>>;
 
 // -----------------------------------------------------------------------------
+// Mat helpers
+// -----------------------------------------------------------------------------
+
+namespace detail {
+
+template <MatAnyReadable M>
+    requires std::floating_point<mat_value_t<M>>
+[[nodiscard]] constexpr mat_value_t<M> max_abs_entry(const M& m) noexcept {
+    using T = mat_value_t<M>;
+    constexpr std::size_t Size = mat_size_v<M>;
+
+    T out{};
+
+    for (std::size_t i = 0; i < Size; ++i) {
+        const T value = std::abs(m[i]);
+
+        if (value > out) {
+            out = value;
+        }
+    }
+
+    return out;
+}
+
+template <MatAnyWritable M>
+constexpr void swap_rows(
+    M& m,
+    std::size_t row_a,
+    std::size_t row_b
+) noexcept {
+    if (row_a == row_b) {
+        return;
+    }
+
+    using T = mat_value_t<M>;
+    constexpr std::size_t Cols = mat_cols_v<M>;
+
+    for (std::size_t c = 0; c < Cols; ++c) {
+        const T tmp = m(row_a, c);
+        m(row_a, c) = m(row_b, c);
+        m(row_b, c) = tmp;
+    }
+}
+
+template <VecAnyWritable V>
+constexpr void swap_entries(
+    V& v,
+    std::size_t a,
+    std::size_t b
+) noexcept {
+    if (a == b) {
+        return;
+    }
+
+    using T = vec_value_t<V>;
+
+    const T tmp = v[a];
+    v[a] = v[b];
+    v[b] = tmp;
+}
+
+} // namespace detail
+
+// -----------------------------------------------------------------------------
 // Basic Mat operations
 // -----------------------------------------------------------------------------
+
+template <MatAnyReadable M>
+    requires std::floating_point<mat_value_t<M>>
+[[nodiscard]] inline bool is_finite(const M& m) noexcept {
+    constexpr std::size_t Size = mat_size_v<M>;
+
+    for (std::size_t i = 0; i < Size; ++i) {
+        if (!std::isfinite(m[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+template <MatAnyReadable A, MatAnyReadable B>
+    requires SameMatShape<A, B> &&
+             SameMatScalar<A, B> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] inline bool is_approx(
+    const A& a,
+    const B& b,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+    constexpr std::size_t Size = mat_size_v<A>;
+
+    T error2{};
+
+    for (std::size_t i = 0; i < Size; ++i) {
+        const T d = a[i] - b[i];
+        error2 += d * d;
+    }
+
+    return error2 <= tolerance * tolerance;
+}
 
 template <MatAnyWritable M>
 constexpr void set_zero(M& m) noexcept {
@@ -356,6 +639,19 @@ constexpr void set_zero(M& m) noexcept {
 
     for (std::size_t i = 0; i < Size; ++i) {
         m[i] = mat_value_t<M>{};
+    }
+}
+
+template <MatAnyWritable M, typename S>
+    requires MatScalarCompatible<S, M>
+constexpr void fill(M& m, S value) noexcept {
+    using T = mat_value_t<M>;
+    constexpr std::size_t Size = mat_size_v<M>;
+
+    const T converted_value = static_cast<T>(value);
+
+    for (std::size_t i = 0; i < Size; ++i) {
+        m[i] = converted_value;
     }
 }
 
@@ -426,7 +722,7 @@ constexpr void scale(const A& a, S scalar, Out& out) noexcept {
 
 template <MatAnyWritable M, typename S>
     requires MatScalarCompatible<S, M>
-constexpr void scale_in_place(M& m, S scalar) noexcept {
+constexpr void scale(M& m, S scalar) noexcept {
     using T = mat_value_t<M>;
     constexpr std::size_t Size = mat_size_v<M>;
 
@@ -434,6 +730,32 @@ constexpr void scale_in_place(M& m, S scalar) noexcept {
 
     for (std::size_t i = 0; i < Size; ++i) {
         m[i] *= s;
+    }
+}
+
+template <MatAnyReadable M, typename S>
+    requires MatScalarCompatible<S, M>
+[[nodiscard]] constexpr auto scaled(
+    const M& m,
+    S scalar
+) noexcept {
+    Mat<mat_rows_v<M>, mat_cols_v<M>, mat_value_t<M>> out{};
+    scale(m, scalar, out);
+    return out;
+}
+
+template <MatAnyWritable M>
+    requires (mat_rows_v<M> == mat_cols_v<M>)
+constexpr void transpose(M& m) noexcept {
+    using T = mat_value_t<M>;
+    constexpr std::size_t N = mat_rows_v<M>;
+
+    for (std::size_t r = 0; r < N; ++r) {
+        for (std::size_t c = r + 1; c < N; ++c) {
+            const T tmp = m(r, c);
+            m(r, c) = m(c, r);
+            m(c, r) = tmp;
+        }
     }
 }
 
@@ -453,7 +775,7 @@ constexpr void transpose(const A& a, Out& out) noexcept {
 }
 
 template <MatAnyReadable A>
-[[nodiscard]] constexpr auto transpose(const A& a) noexcept {
+[[nodiscard]] constexpr auto transposed(const A& a) noexcept {
     Mat<mat_cols_v<A>, mat_rows_v<A>, mat_value_t<A>> out{};
     transpose(a, out);
     return out;
@@ -525,6 +847,712 @@ template <MatAnyReadable A, MatAnyReadable B>
     Mat<mat_rows_v<A>, mat_cols_v<B>, mat_value_t<A>> out{};
     multiply(a, b, out);
     return out;
+}
+
+template <MatAnyReadable M>
+    requires (mat_rows_v<M> == mat_cols_v<M>)
+[[nodiscard]] constexpr mat_value_t<M> trace(const M& m) noexcept {
+    using T = mat_value_t<M>;
+    constexpr std::size_t N = mat_rows_v<M>;
+
+    T out{};
+
+    for (std::size_t i = 0; i < N; ++i) {
+        out += m(i, i);
+    }
+
+    return out;
+}
+
+template <MatAnyReadable M>
+    requires (mat_rows_v<M> == mat_cols_v<M>) &&
+             std::floating_point<mat_value_t<M>>
+[[nodiscard]] constexpr bool is_symmetric(
+    const M& m,
+    mat_value_t<M> tolerance = default_tolerance<mat_value_t<M>>()
+) noexcept {
+    using T = mat_value_t<M>;
+    constexpr std::size_t N = mat_rows_v<M>;
+
+    if (!is_finite(m)) {
+        return false;
+    }
+
+    const T scale = detail::max_abs_entry(m);
+    const T threshold = tolerance * (scale > T{1} ? scale : T{1});
+
+    for (std::size_t r = 0; r < N; ++r) {
+        for (std::size_t c = r + 1; c < N; ++c) {
+            if (std::abs(m(r, c) - m(c, r)) > threshold) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+template <MatAnyReadable M>
+    requires (mat_rows_v<M> == mat_cols_v<M>) &&
+             std::floating_point<mat_value_t<M>>
+[[nodiscard]] constexpr bool is_positive_definite(
+    const M& m,
+    mat_value_t<M> tolerance = default_tolerance<mat_value_t<M>>()
+) noexcept {
+    using T = mat_value_t<M>;
+    constexpr std::size_t N = mat_rows_v<M>;
+
+    if (!is_finite(m)) {
+        return false;
+    }
+
+    const T scale = detail::max_abs_entry(m);
+
+    if (scale <= T{}) {
+        return false;
+    }
+
+    const T threshold = tolerance * (scale > T{1} ? scale : T{1});
+
+    Mat<N, N, T> l{};
+    Vec<N, T> d{};
+
+    for (std::size_t i = 0; i < N; ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            T sum = m(i, j);
+
+            for (std::size_t k = 0; k < j; ++k) {
+                sum -= l(i, k) * d[k] * l(j, k);
+            }
+
+            if (std::abs(d[j]) <= threshold) {
+                return false;
+            }
+
+            l(i, j) = sum / d[j];
+        }
+
+        T diagonal = m(i, i);
+
+        for (std::size_t k = 0; k < i; ++k) {
+            diagonal -= l(i, k) * l(i, k) * d[k];
+        }
+
+        if (diagonal <= threshold) {
+            return false;
+        }
+
+        d[i] = diagonal;
+    }
+
+    return true;
+}
+
+template <MatAnyReadable M>
+    requires (mat_rows_v<M> == mat_cols_v<M>) &&
+             std::floating_point<mat_value_t<M>>
+[[nodiscard]] constexpr bool is_symmetric_positive_definite(
+    const M& m,
+    mat_value_t<M> tolerance = default_tolerance<mat_value_t<M>>()
+) noexcept {
+    return is_symmetric(m, tolerance) &&
+           is_positive_definite(m, tolerance);
+}
+
+template <MatAnyReadable M>
+    requires (mat_rows_v<M> == mat_cols_v<M>) &&
+             std::floating_point<mat_value_t<M>>
+[[nodiscard]] constexpr bool is_spd(
+    const M& m,
+    mat_value_t<M> tolerance = default_tolerance<mat_value_t<M>>()
+) noexcept {
+    return is_symmetric_positive_definite(m, tolerance);
+}
+
+// -----------------------------------------------------------------------------
+// Determinant functions
+// -----------------------------------------------------------------------------
+
+template <MatAnyReadable A>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             (mat_rows_v<A> == 1)
+[[nodiscard]] constexpr mat_value_t<A> determinant(
+    const A& a
+) noexcept {
+    return a(0, 0);
+}
+
+template <MatAnyReadable A>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             (mat_rows_v<A> == 2)
+[[nodiscard]] constexpr mat_value_t<A> determinant(
+    const A& a
+) noexcept {
+    return a(0, 0) * a(1, 1)
+         - a(0, 1) * a(1, 0);
+}
+
+template <MatAnyReadable A>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             (mat_rows_v<A> == 3)
+[[nodiscard]] constexpr mat_value_t<A> determinant(
+    const A& a
+) noexcept {
+    return a(0, 0) * (a(1, 1) * a(2, 2) - a(1, 2) * a(2, 1))
+         - a(0, 1) * (a(1, 0) * a(2, 2) - a(1, 2) * a(2, 0))
+         + a(0, 2) * (a(1, 0) * a(2, 1) - a(1, 1) * a(2, 0));
+}
+
+template <MatAnyReadable A>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             (mat_rows_v<A> >= 4) &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] constexpr mat_value_t<A> determinant(
+    const A& a,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+    constexpr std::size_t N = mat_rows_v<A>;
+
+    Mat<N, N, T> lu{a};
+
+    const T scale = detail::max_abs_entry(lu);
+
+    if (scale <= T{}) {
+        return T{};
+    }
+
+    T result{1};
+    int sign = 1;
+
+    for (std::size_t k = 0; k < N; ++k) {
+        std::size_t pivot = k;
+        T pivot_abs = std::abs(lu(k, k));
+
+        for (std::size_t r = k + 1; r < N; ++r) {
+            const T candidate_abs = std::abs(lu(r, k));
+
+            if (candidate_abs > pivot_abs) {
+                pivot = r;
+                pivot_abs = candidate_abs;
+            }
+        }
+
+        if (pivot_abs <= tolerance * scale) {
+            return T{};
+        }
+
+        if (pivot != k) {
+            detail::swap_rows(lu, pivot, k);
+            sign = -sign;
+        }
+
+        const T pivot_value = lu(k, k);
+        result *= pivot_value;
+
+        for (std::size_t r = k + 1; r < N; ++r) {
+            const T factor = lu(r, k) / pivot_value;
+            lu(r, k) = T{};
+
+            for (std::size_t c = k + 1; c < N; ++c) {
+                lu(r, c) -= factor * lu(k, c);
+            }
+        }
+    }
+
+    return sign < 0 ? -result : result;
+}
+
+template <MatAnyReadable A>
+    requires (mat_rows_v<A> == mat_cols_v<A>)
+[[nodiscard]] constexpr mat_value_t<A> det(
+    const A& a
+) noexcept {
+    return determinant(a);
+}
+
+// -----------------------------------------------------------------------------
+// Linear system of equations solver
+// -----------------------------------------------------------------------------
+
+template <MatAnyReadable A, VecAnyReadable B, VecAnyWritable X>
+    requires (mat_rows_v<A> == 1) &&
+             (mat_cols_v<A> == 1) &&
+             (vec_size_v<B> == 1) &&
+             (vec_size_v<X> == 1) &&
+             std::same_as<mat_value_t<A>, vec_value_t<B>> &&
+             std::same_as<mat_value_t<A>, vec_value_t<X>> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] constexpr bool linsolve(
+    const A& a,
+    const B& b,
+    X& x,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+
+    const T pivot = std::abs(a(0, 0));
+
+    if (pivot <= tolerance) {
+        set_zero(x);
+        return false;
+    }
+
+    x[0] = b[0] / a(0, 0);
+    return true;
+}
+
+template <MatAnyReadable A, VecAnyReadable B, VecAnyWritable X>
+    requires (mat_rows_v<A> == 2) &&
+             (mat_cols_v<A> == 2) &&
+             (vec_size_v<B> == 2) &&
+             (vec_size_v<X> == 2) &&
+             std::same_as<mat_value_t<A>, vec_value_t<B>> &&
+             std::same_as<mat_value_t<A>, vec_value_t<X>> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] constexpr bool linsolve(
+    const A& a,
+    const B& b,
+    X& x,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+
+    const T d = determinant(a);
+    const T scale = detail::max_abs_entry(a);
+
+    if (scale <= T{}) {
+        set_zero(x);
+        return false;
+    }
+
+    const T det_scale = scale * scale;
+
+    if (std::abs(d) <= tolerance * det_scale) {
+        set_zero(x);
+        return false;
+    }
+
+    const T inv_d = T{1} / d;
+
+    x[0] = inv_d * ( b[0] * a(1, 1) - a(0, 1) * b[1]);
+    x[1] = inv_d * ( a(0, 0) * b[1] - b[0] * a(1, 0));
+
+    return true;
+}
+
+template <MatAnyReadable A, VecAnyReadable B, VecAnyWritable X>
+    requires (mat_rows_v<A> == 3) &&
+             (mat_cols_v<A> == 3) &&
+             (vec_size_v<B> == 3) &&
+             (vec_size_v<X> == 3) &&
+             std::same_as<mat_value_t<A>, vec_value_t<B>> &&
+             std::same_as<mat_value_t<A>, vec_value_t<X>> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] constexpr bool linsolve(
+    const A& a,
+    const B& b,
+    X& x,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+
+    const T a00 = a(0, 0);
+    const T a01 = a(0, 1);
+    const T a02 = a(0, 2);
+
+    const T a10 = a(1, 0);
+    const T a11 = a(1, 1);
+    const T a12 = a(1, 2);
+
+    const T a20 = a(2, 0);
+    const T a21 = a(2, 1);
+    const T a22 = a(2, 2);
+
+    const T c00 =  a11 * a22 - a12 * a21;
+    const T c01 = -(a10 * a22 - a12 * a20);
+    const T c02 =  a10 * a21 - a11 * a20;
+
+    const T c10 = -(a01 * a22 - a02 * a21);
+    const T c11 =  a00 * a22 - a02 * a20;
+    const T c12 = -(a00 * a21 - a01 * a20);
+
+    const T c20 =  a01 * a12 - a02 * a11;
+    const T c21 = -(a00 * a12 - a02 * a10);
+    const T c22 =  a00 * a11 - a01 * a10;
+
+    const T d = a00 * c00 + a01 * c01 + a02 * c02;
+
+    const T scale = detail::max_abs_entry(a);
+
+    if (scale <= T{}) {
+        set_zero(x);
+        return false;
+    }
+
+    const T det_scale = scale * scale * scale;
+
+    if (std::abs(d) <= tolerance * det_scale) {
+        set_zero(x);
+        return false;
+    }
+
+    const T inv_d = T{1} / d;
+
+    x[0] = inv_d * (c00 * b[0] + c10 * b[1] + c20 * b[2]);
+    x[1] = inv_d * (c01 * b[0] + c11 * b[1] + c21 * b[2]);
+    x[2] = inv_d * (c02 * b[0] + c12 * b[1] + c22 * b[2]);
+
+    return true;
+}
+
+template <MatAnyReadable A, VecAnyReadable B, VecAnyWritable X>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             (mat_rows_v<A> >= 4) &&
+             (vec_size_v<B> == mat_rows_v<A>) &&
+             (vec_size_v<X> == mat_rows_v<A>) &&
+             std::same_as<mat_value_t<A>, vec_value_t<B>> &&
+             std::same_as<mat_value_t<A>, vec_value_t<X>> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] constexpr bool linsolve(
+    const A& a,
+    const B& b,
+    X& x,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+
+    constexpr std::size_t N = mat_rows_v<A>;
+
+    Mat<N, N, T> lu{a};
+    Vec<N, T> rhs{b};
+
+    const T scale = detail::max_abs_entry(lu);
+
+    if (scale <= T{}) {
+        set_zero(x);
+        return false;
+    }
+
+    for (std::size_t k = 0; k < N; ++k) {
+        std::size_t pivot = k;
+        T pivot_abs = std::abs(lu(k, k));
+
+        for (std::size_t r = k + 1; r < N; ++r) {
+            const T candidate_abs = std::abs(lu(r, k));
+
+            if (candidate_abs > pivot_abs) {
+                pivot = r;
+                pivot_abs = candidate_abs;
+            }
+        }
+
+        if (pivot_abs <= tolerance * scale) {
+            set_zero(x);
+            return false;
+        }
+
+        if (pivot != k) {
+            detail::swap_rows(lu, pivot, k);
+            detail::swap_entries(rhs, pivot, k);
+        }
+
+        const T pivot_value = lu(k, k);
+
+        for (std::size_t r = k + 1; r < N; ++r) {
+            const T factor = lu(r, k) / pivot_value;
+            lu(r, k) = T{};
+
+            for (std::size_t c = k + 1; c < N; ++c) {
+                lu(r, c) -= factor * lu(k, c);
+            }
+
+            rhs[r] -= factor * rhs[k];
+        }
+    }
+
+    for (std::size_t ii = N; ii-- > 0;) {
+        T sum = rhs[ii];
+
+        for (std::size_t c = ii + 1; c < N; ++c) {
+            sum -= lu(ii, c) * x[c];
+        }
+
+        x[ii] = sum / lu(ii, ii);
+    }
+
+    return true;
+}
+
+template <MatAnyReadable A, VecAnyReadable B>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             (vec_size_v<B> == mat_rows_v<A>) &&
+             std::same_as<mat_value_t<A>, vec_value_t<B>> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] inline auto linsolve(
+    const A& a,
+    const B& b,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) {
+    using T = mat_value_t<A>;
+
+    constexpr std::size_t N = mat_rows_v<A>;
+
+    Vec<N, T> x{};
+
+    if (!linsolve(a, b, x, tolerance)) {
+        throw std::runtime_error{
+            "linsolve() failed: matrix is singular or ill-conditioned."
+        };
+    }
+
+    return x;
+}
+
+// -----------------------------------------------------------------------------
+// Inverse matrix functions
+// -----------------------------------------------------------------------------
+
+template <MatAnyReadable A, MatAnyWritable Out>
+    requires (mat_rows_v<A> == 1) &&
+             (mat_cols_v<A> == 1) &&
+             SameMatShape<A, Out> &&
+             SameMatScalar<A, Out> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] constexpr bool inverse(
+    const A& a,
+    Out& out,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+
+    if (std::abs(a(0, 0)) <= tolerance) {
+        set_zero(out);
+        return false;
+    }
+
+    out(0, 0) = T{1} / a(0, 0);
+    return true;
+}
+
+template <MatAnyReadable A, MatAnyWritable Out>
+    requires (mat_rows_v<A> == 2) &&
+             (mat_cols_v<A> == 2) &&
+             SameMatShape<A, Out> &&
+             SameMatScalar<A, Out> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] constexpr bool inverse(
+    const A& a,
+    Out& out,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+
+    const T d = determinant(a);
+    const T scale = detail::max_abs_entry(a);
+
+    if (scale <= T{}) {
+        set_zero(out);
+        return false;
+    }
+
+    const T det_scale = scale * scale;
+
+    if (std::abs(d) <= tolerance * det_scale) {
+        set_zero(out);
+        return false;
+    }
+
+    const T inv_d = T{1} / d;
+
+    out(0, 0) =  a(1, 1) * inv_d;
+    out(0, 1) = -a(0, 1) * inv_d;
+    out(1, 0) = -a(1, 0) * inv_d;
+    out(1, 1) =  a(0, 0) * inv_d;
+
+    return true;
+}
+
+template <MatAnyReadable A, MatAnyWritable Out>
+    requires (mat_rows_v<A> == 3) &&
+             (mat_cols_v<A> == 3) &&
+             SameMatShape<A, Out> &&
+             SameMatScalar<A, Out> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] constexpr bool inverse(
+    const A& a,
+    Out& out,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+
+    const T a00 = a(0, 0);
+    const T a01 = a(0, 1);
+    const T a02 = a(0, 2);
+
+    const T a10 = a(1, 0);
+    const T a11 = a(1, 1);
+    const T a12 = a(1, 2);
+
+    const T a20 = a(2, 0);
+    const T a21 = a(2, 1);
+    const T a22 = a(2, 2);
+
+    const T c00 =  a11 * a22 - a12 * a21;
+    const T c01 = -(a10 * a22 - a12 * a20);
+    const T c02 =  a10 * a21 - a11 * a20;
+
+    const T c10 = -(a01 * a22 - a02 * a21);
+    const T c11 =  a00 * a22 - a02 * a20;
+    const T c12 = -(a00 * a21 - a01 * a20);
+
+    const T c20 =  a01 * a12 - a02 * a11;
+    const T c21 = -(a00 * a12 - a02 * a10);
+    const T c22 =  a00 * a11 - a01 * a10;
+
+    const T d = a00 * c00 + a01 * c01 + a02 * c02;
+
+    const T scale = detail::max_abs_entry(a);
+
+    if (scale <= T{}) {
+        set_zero(out);
+        return false;
+    }
+
+    const T det_scale = scale * scale * scale;
+
+    if (std::abs(d) <= tolerance * det_scale) {
+        set_zero(out);
+        return false;
+    }
+
+    const T inv_d = T{1} / d;
+
+    out(0, 0) = c00 * inv_d;
+    out(0, 1) = c10 * inv_d;
+    out(0, 2) = c20 * inv_d;
+
+    out(1, 0) = c01 * inv_d;
+    out(1, 1) = c11 * inv_d;
+    out(1, 2) = c21 * inv_d;
+
+    out(2, 0) = c02 * inv_d;
+    out(2, 1) = c12 * inv_d;
+    out(2, 2) = c22 * inv_d;
+
+    return true;
+}
+
+template <MatAnyReadable A, MatAnyWritable Out>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             (mat_rows_v<A> >= 4) &&
+             SameMatShape<A, Out> &&
+             SameMatScalar<A, Out> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] constexpr bool inverse(
+    const A& a,
+    Out& out,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+
+    constexpr std::size_t N = mat_rows_v<A>;
+
+    Mat<N, N, T> lhs{a};
+    Mat<N, N, T> rhs{};
+
+    set_identity(rhs);
+
+    const T scale = detail::max_abs_entry(lhs);
+
+    if (scale <= T{}) {
+        set_zero(out);
+        return false;
+    }
+
+    for (std::size_t k = 0; k < N; ++k) {
+        std::size_t pivot = k;
+        T pivot_abs = std::abs(lhs(k, k));
+
+        for (std::size_t r = k + 1; r < N; ++r) {
+            const T candidate_abs = std::abs(lhs(r, k));
+
+            if (candidate_abs > pivot_abs) {
+                pivot = r;
+                pivot_abs = candidate_abs;
+            }
+        }
+
+        if (pivot_abs <= tolerance * scale) {
+            set_zero(out);
+            return false;
+        }
+
+        if (pivot != k) {
+            detail::swap_rows(lhs, pivot, k);
+            detail::swap_rows(rhs, pivot, k);
+        }
+
+        const T inv_pivot = T{1} / lhs(k, k);
+
+        for (std::size_t c = 0; c < N; ++c) {
+            lhs(k, c) *= inv_pivot;
+            rhs(k, c) *= inv_pivot;
+        }
+
+        for (std::size_t r = 0; r < N; ++r) {
+            if (r == k) {
+                continue;
+            }
+
+            const T factor = lhs(r, k);
+
+            if (factor == T{}) {
+                continue;
+            }
+
+            for (std::size_t c = 0; c < N; ++c) {
+                lhs(r, c) -= factor * lhs(k, c);
+                rhs(r, c) -= factor * rhs(k, c);
+            }
+        }
+    }
+
+    out = rhs;
+
+    return true;
+}
+
+template <MatAnyReadable A>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] inline auto inverse(
+    const A& a,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) {
+    using T = mat_value_t<A>;
+
+    constexpr std::size_t N = mat_rows_v<A>;
+
+    Mat<N, N, T> out{};
+
+    if (!inverse(a, out, tolerance)) {
+        throw std::runtime_error{
+            "inverse() failed: matrix is singular or ill-conditioned."
+        };
+    }
+
+    return out;
+}
+
+template <MatAnyReadable A>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] inline auto inv(
+    const A& a,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) {
+    return inverse(a, tolerance);
 }
 
 // -----------------------------------------------------------------------------
@@ -631,7 +1659,7 @@ constexpr Lhs& operator-=(Lhs& lhs, const Rhs& rhs) noexcept {
 template <MatAnyWritable M, typename S>
     requires MatScalarCompatible<S, M>
 constexpr M& operator*=(M& m, S scalar) noexcept {
-    scale_in_place(m, scalar);
+    scale(m, scalar);
     return m;
 }
 
@@ -649,6 +1677,34 @@ constexpr M& operator/=(M& m, S scalar) noexcept {
     return m;
 }
 
+template <MatAnyReadable A, MatAnyReadable B>
+    requires SameMatShape<A, B> &&
+             SameMatScalar<A, B>
+[[nodiscard]] constexpr bool operator==(
+    const A& a,
+    const B& b
+) noexcept {
+    constexpr std::size_t Size = mat_size_v<A>;
+
+    for (std::size_t i = 0; i < Size; ++i) {
+        if (!(a[i] == b[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+template <MatAnyReadable A, MatAnyReadable B>
+    requires SameMatShape<A, B> &&
+             SameMatScalar<A, B>
+[[nodiscard]] constexpr bool operator!=(
+    const A& a,
+    const B& b
+) noexcept {
+    return !(a == b);
+}
+
 // -----------------------------------------------------------------------------
 // Static checks
 // -----------------------------------------------------------------------------
@@ -661,5 +1717,42 @@ static_assert(MatWritable<Mat3View, 3, 3>);
 
 static_assert(MatReadable<Mat3ConstView, 3, 3>);
 static_assert(!MatWritable<Mat3ConstView, 3, 3>);
+
+static_assert(requires(Mat3 a, Mat3ConstView b) {
+    a = b;
+});
+
+static_assert(requires(Mat3View a, Mat3ConstView b) {
+    a = b;
+});
+
+static_assert(requires(Mat3 a) {
+    det(a);
+    inverse(a);
+});
+
+static_assert(requires(Mat3 a, Vec3 b) {
+    linsolve(a, b);
+});
+
+static_assert(requires(Mat3ConstView a) {
+    Mat3{a};
+});
+
+static_assert(requires(Mat3View a) {
+    Mat3{a};
+});
+
+static_assert(requires(Vec3ConstView b) {
+    Vec3{b};
+});
+
+static_assert(requires(Mat3ConstView a, Vec3ConstView b, Vec3 x) {
+    linsolve(a, b, x);
+});
+
+static_assert(requires(Mat3ConstView a, Mat3 out) {
+    inverse(a, out);
+});
 
 } // namespace simkit

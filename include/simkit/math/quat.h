@@ -1,6 +1,7 @@
 #pragma once
 
 #include "vec.h"
+#include "numeric.h"
 
 #include <array>
 #include <cmath>
@@ -8,7 +9,6 @@
 #include <cstddef>
 #include <type_traits>
 #include <stdexcept>
-#include "numeric.h"
 
 namespace simkit {
 
@@ -502,6 +502,19 @@ template <QuaternionReadable Q>
 
 template <QuaternionReadable Q>
     requires std::floating_point<quat_value_t<Q>>
+[[nodiscard]] inline bool is_normalizable(
+    const Q& q,
+    quat_value_t<Q> tolerance = default_tolerance<quat_value_t<Q>>()
+) noexcept {
+    if (!is_finite(q)) {
+        return false;
+    }
+
+    return squared_norm(q) > tolerance * tolerance;
+}
+
+template <QuaternionReadable Q>
+    requires std::floating_point<quat_value_t<Q>>
 [[nodiscard]] inline bool is_unit(
     const Q& q,
     quat_value_t<Q> tolerance = default_tolerance<quat_value_t<Q>>()
@@ -541,19 +554,12 @@ template <QuaternionWritable Q>
 ) noexcept {
     using T = quat_value_t<Q>;
 
-    if (!is_finite(q)) {
+    if (!is_normalizable(q, tolerance)) {
         set_identity(q);
         return false;
     }
 
-    const T n = norm(q);
-
-    if (n <= tolerance) {
-        set_identity(q);
-        return false;
-    }
-
-    const T inv_n = T{1} / n;
+    const T inv_n = T{1} / norm(q);
 
     q.w() *= inv_n;
     q.x() *= inv_n;
@@ -566,6 +572,24 @@ template <QuaternionWritable Q>
 template <QuaternionReadable Q>
     requires std::floating_point<quat_value_t<Q>>
 [[nodiscard]] inline auto normalized(
+    const Q& q,
+    quat_value_t<Q> tolerance = default_tolerance<quat_value_t<Q>>()
+) {
+    Quaternion<quat_value_t<Q>> out{};
+    out = q;
+
+    if (!normalize(out, tolerance)) {
+        throw std::runtime_error{
+            "normalized() failed: quaternion is not normalizable."
+        };
+    }
+
+    return out;
+}
+
+template <QuaternionReadable Q>
+    requires std::floating_point<quat_value_t<Q>>
+[[nodiscard]] inline auto normalized_or_identity(
     const Q& q,
     quat_value_t<Q> tolerance = default_tolerance<quat_value_t<Q>>()
 ) noexcept {

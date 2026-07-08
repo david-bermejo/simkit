@@ -1,4 +1,4 @@
-#include "simkit/models/mass_damper.h"
+#include "simkit/models/dynamics/mass_damper.h"
 
 #include <matplot/matplot.h>
 
