@@ -477,9 +477,8 @@ template <QuaternionReadable Q>
 
 template <QuaternionReadable Q>
     requires std::floating_point<quat_value_t<Q>>
-[[nodiscard]] inline quat_value_t<Q> norm(const Q& q) noexcept {
-    using std::sqrt;
-    return sqrt(squared_norm(q));
+[[nodiscard]] constexpr quat_value_t<Q> norm(const Q& q) noexcept {
+    return sqrt_value(squared_norm(q));
 }
 
 template <QuaternionReadable Q>
@@ -983,7 +982,7 @@ template <QuaternionReadable Q>
     Quaternion<T> unit_q = normalized(q, tolerance);
     canonicalize(unit_q);
 
-    const T vector_norm = std::sqrt(
+    const T vector_norm = sqrt_value(
         unit_q.x() * unit_q.x() +
         unit_q.y() * unit_q.y() +
         unit_q.z() * unit_q.z()
@@ -1132,7 +1131,7 @@ template <QuaternionReadable A, QuaternionReadable B>
 template <QuaternionReadable A, QuaternionReadable B>
     requires SameQuaternionScalar<A, B> &&
              std::floating_point<quat_value_t<A>>
-[[nodiscard]] inline bool is_approx(
+[[nodiscard]] constexpr bool is_approx(
     const A& a,
     const B& b,
     quat_value_t<A> tolerance = default_tolerance<quat_value_t<A>>()

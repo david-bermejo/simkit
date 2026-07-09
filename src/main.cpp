@@ -1,11 +1,37 @@
 #include "simkit/models/dynamics/mass_damper.h"
+#include "simkit/control/lqr.h"
+#include "simkit/io/ostream.h"
 
 #include <matplot/matplot.h>
 
 #include <cstddef>
 #include <vector>
+#include <iostream>
 
 int main() {
+    const simkit::Mat<2, 2> A{
+        0, 1,
+        0, 0
+    };
+
+    const simkit::Mat<2, 1> B{
+        0,
+        1
+    };
+
+    const simkit::Mat<2, 2> Q{
+        1, 0,
+        0, 1
+    };
+
+    const simkit::Mat<1, 1> R{
+        1
+    };
+
+    const auto K_gain = simkit::control::lqr(A, B, Q, R).k;
+
+    std::cout << K_gain << std::endl;
+    
     simkit::MassDamperSystem system{
         simkit::SystemConfig{
             .t0 = 0.0,

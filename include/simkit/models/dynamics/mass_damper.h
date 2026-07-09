@@ -4,7 +4,6 @@
 #include "simkit/core/model_concepts.h"
 #include "simkit/numerics/rk4.h"
 #include "simkit/core/model_execute.h"
-#include "simkit/models/mass_damper.h"
 #include "simkit/simulation/system_base.h"
 
 #include <array>

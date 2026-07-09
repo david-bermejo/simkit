@@ -577,20 +577,20 @@ template <VecAnyReadable A, VecAnyReadable B>
     requires SameVecSize<A, B> &&
              SameVecScalar<A, B> &&
              std::floating_point<vec_value_t<A>>
-[[nodiscard]] inline vec_value_t<A> distance(
+[[nodiscard]] constexpr vec_value_t<A> distance(
     const A& a,
     const B& b
 ) noexcept {
-    return std::sqrt(squared_distance(a, b));
+    return sqrt_value(squared_distance(a, b));
 }
 
 template <VecAnyReadable V>
     requires std::floating_point<vec_value_t<V>>
-[[nodiscard]] inline bool is_finite(const V& v) noexcept {
+[[nodiscard]] constexpr bool is_finite(const V& v) noexcept {
     constexpr std::size_t N = vec_size_v<V>;
 
     for (std::size_t i = 0; i < N; ++i) {
-        if (!std::isfinite(v[i])) {
+        if (!detail::is_finite_scalar(v[i])) {
             return false;
         }
     }
@@ -602,7 +602,7 @@ template <VecAnyReadable A, VecAnyReadable B>
     requires SameVecSize<A, B> &&
              SameVecScalar<A, B> &&
              std::floating_point<vec_value_t<A>>
-[[nodiscard]] inline bool is_approx(
+[[nodiscard]] constexpr bool is_approx(
     const A& a,
     const B& b,
     vec_value_t<A> tolerance = default_tolerance<vec_value_t<A>>()
@@ -612,7 +612,7 @@ template <VecAnyReadable A, VecAnyReadable B>
 
 template <VecAnyReadable V>
     requires std::floating_point<vec_value_t<V>>
-[[nodiscard]] inline bool is_normalizable(
+[[nodiscard]] constexpr bool is_normalizable(
     const V& v,
     vec_value_t<V> tolerance = default_tolerance<vec_value_t<V>>()
 ) noexcept {
@@ -646,8 +646,8 @@ template <VecAnyReadable V>
 
 template <VecAnyReadable V>
     requires std::floating_point<vec_value_t<V>>
-[[nodiscard]] inline vec_value_t<V> norm(const V& v) noexcept {
-    return std::sqrt(squared_norm(v));
+[[nodiscard]] constexpr vec_value_t<V> norm(const V& v) noexcept {
+    return sqrt_value(squared_norm(v));
 }
 
 template <VecAnyReadable A, VecAnyReadable B, VecAnyWritable Out>
@@ -776,7 +776,7 @@ template <VecAnyReadable A, VecAnyReadable B>
 
 template <VecAnyReadable V>
     requires std::floating_point<vec_value_t<V>>
-[[nodiscard]] inline bool is_near_zero(
+[[nodiscard]] constexpr bool is_near_zero(
     const V& v,
     vec_value_t<V> tolerance = default_tolerance<vec_value_t<V>>()
 ) noexcept {
@@ -785,7 +785,7 @@ template <VecAnyReadable V>
 
 template <VecAnyWritable V>
     requires std::floating_point<vec_value_t<V>>
-[[nodiscard]] inline bool normalize(
+[[nodiscard]] constexpr bool normalize(
     V& v,
     vec_value_t<V> tolerance = default_tolerance<vec_value_t<V>>()
 ) noexcept {
@@ -808,7 +808,7 @@ template <VecAnyWritable V>
 
 template <VecAnyReadable V>
     requires std::floating_point<vec_value_t<V>>
-[[nodiscard]] inline auto normalized(
+[[nodiscard]] constexpr auto normalized(
     const V& v,
     vec_value_t<V> tolerance = default_tolerance<vec_value_t<V>>()
 ) noexcept {
@@ -926,8 +926,7 @@ template <VecAnyReadable V>
     Vec<N, T> out{};
 
     for (std::size_t i = 0; i < N; ++i) {
-        using std::abs;
-        out[i] = abs(v[i]);
+        out[i] = abs_value(v[i]);
     }
 
     return out;

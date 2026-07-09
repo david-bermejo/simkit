@@ -204,9 +204,13 @@ private:
 
 // Common aliases
 
+using Mat1 = Mat<1, 1>;
 using Mat2 = Mat<2, 2>;
 using Mat3 = Mat<3, 3>;
 using Mat4 = Mat<4, 4>;
+
+template <typename T>
+using Mat1T = Mat<1, 1, T>;
 
 template <typename T>
 using Mat2T = Mat<2, 2, T>;
@@ -345,9 +349,13 @@ private:
     T* data_;
 };
 
+using Mat1View = MatView<1, 1>;
 using Mat2View = MatView<2, 2>;
 using Mat3View = MatView<3, 3>;
 using Mat4View = MatView<4, 4>;
+
+template <typename T>
+using Mat1ViewT = MatView<1, 1, T>;
 
 template <typename T>
 using Mat2ViewT = MatView<2, 2, T>;
@@ -436,9 +444,13 @@ private:
     const T* data_;
 };
 
+using Mat1ConstView = MatConstView<1, 1>;
 using Mat2ConstView = MatConstView<2, 2>;
 using Mat3ConstView = MatConstView<3, 3>;
 using Mat4ConstView = MatConstView<4, 4>;
+
+template <typename T>
+using Mat1ConstViewT = MatConstView<1, 1, T>;
 
 template <typename T>
 using Mat2ConstViewT = MatConstView<2, 2, T>;
@@ -544,7 +556,7 @@ template <MatAnyReadable M>
     T out{};
 
     for (std::size_t i = 0; i < Size; ++i) {
-        const T value = std::abs(m[i]);
+        const T value = abs_value(m[i]);
 
         if (value > out) {
             out = value;
@@ -599,11 +611,11 @@ constexpr void swap_entries(
 
 template <MatAnyReadable M>
     requires std::floating_point<mat_value_t<M>>
-[[nodiscard]] inline bool is_finite(const M& m) noexcept {
+[[nodiscard]] constexpr bool is_finite(const M& m) noexcept {
     constexpr std::size_t Size = mat_size_v<M>;
 
     for (std::size_t i = 0; i < Size; ++i) {
-        if (!std::isfinite(m[i])) {
+        if (!detail::is_finite_scalar(m[i])) {
             return false;
         }
     }
@@ -615,7 +627,7 @@ template <MatAnyReadable A, MatAnyReadable B>
     requires SameMatShape<A, B> &&
              SameMatScalar<A, B> &&
              std::floating_point<mat_value_t<A>>
-[[nodiscard]] inline bool is_approx(
+[[nodiscard]] constexpr bool is_approx(
     const A& a,
     const B& b,
     mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
@@ -883,7 +895,7 @@ template <MatAnyReadable M>
 
     for (std::size_t r = 0; r < N; ++r) {
         for (std::size_t c = r + 1; c < N; ++c) {
-            if (std::abs(m(r, c) - m(c, r)) > threshold) {
+            if (abs_value(m(r, c) - m(c, r)) > threshold) {
                 return false;
             }
         }
@@ -925,7 +937,7 @@ template <MatAnyReadable M>
                 sum -= l(i, k) * d[k] * l(j, k);
             }
 
-            if (std::abs(d[j]) <= threshold) {
+            if (abs_value(d[j]) <= threshold) {
                 return false;
             }
 
@@ -1027,10 +1039,10 @@ template <MatAnyReadable A>
 
     for (std::size_t k = 0; k < N; ++k) {
         std::size_t pivot = k;
-        T pivot_abs = std::abs(lu(k, k));
+        T pivot_abs = abs_value(lu(k, k));
 
         for (std::size_t r = k + 1; r < N; ++r) {
-            const T candidate_abs = std::abs(lu(r, k));
+            const T candidate_abs = abs_value(lu(r, k));
 
             if (candidate_abs > pivot_abs) {
                 pivot = r;
@@ -1091,7 +1103,7 @@ template <MatAnyReadable A, VecAnyReadable B, VecAnyWritable X>
 ) noexcept {
     using T = mat_value_t<A>;
 
-    const T pivot = std::abs(a(0, 0));
+    const T pivot = abs_value(a(0, 0));
 
     if (pivot <= tolerance) {
         set_zero(x);
@@ -1128,7 +1140,7 @@ template <MatAnyReadable A, VecAnyReadable B, VecAnyWritable X>
 
     const T det_scale = scale * scale;
 
-    if (std::abs(d) <= tolerance * det_scale) {
+    if (abs_value(d) <= tolerance * det_scale) {
         set_zero(x);
         return false;
     }
@@ -1192,7 +1204,7 @@ template <MatAnyReadable A, VecAnyReadable B, VecAnyWritable X>
 
     const T det_scale = scale * scale * scale;
 
-    if (std::abs(d) <= tolerance * det_scale) {
+    if (abs_value(d) <= tolerance * det_scale) {
         set_zero(x);
         return false;
     }
@@ -1236,10 +1248,10 @@ template <MatAnyReadable A, VecAnyReadable B, VecAnyWritable X>
 
     for (std::size_t k = 0; k < N; ++k) {
         std::size_t pivot = k;
-        T pivot_abs = std::abs(lu(k, k));
+        T pivot_abs = abs_value(lu(k, k));
 
         for (std::size_t r = k + 1; r < N; ++r) {
-            const T candidate_abs = std::abs(lu(r, k));
+            const T candidate_abs = abs_value(lu(r, k));
 
             if (candidate_abs > pivot_abs) {
                 pivot = r;
@@ -1329,7 +1341,7 @@ template <MatAnyReadable A, MatAnyReadable B, MatAnyWritable X>
     constexpr std::size_t K = mat_cols_v<B>;
 
     Mat<N, N, T> lu{a};
-    Mat<N, K, T> rhs{b};
+    assign(b, x);
 
     const T scale = detail::max_abs_entry(lu);
 
@@ -1341,10 +1353,10 @@ template <MatAnyReadable A, MatAnyReadable B, MatAnyWritable X>
     // Gaussian elimination with partial pivoting.
     for (std::size_t k = 0; k < N; ++k) {
         std::size_t pivot = k;
-        T pivot_abs = std::abs(lu(k, k));
+        T pivot_abs = abs_value(lu(k, k));
 
         for (std::size_t r = k + 1; r < N; ++r) {
-            const T candidate_abs = std::abs(lu(r, k));
+            const T candidate_abs = abs_value(lu(r, k));
 
             if (candidate_abs > pivot_abs) {
                 pivot = r;
@@ -1359,7 +1371,7 @@ template <MatAnyReadable A, MatAnyReadable B, MatAnyWritable X>
 
         if (pivot != k) {
             detail::swap_rows(lu, pivot, k);
-            detail::swap_rows(rhs, pivot, k);
+            detail::swap_rows(x, pivot, k);
         }
 
         const T pivot_value = lu(k, k);
@@ -1373,15 +1385,15 @@ template <MatAnyReadable A, MatAnyReadable B, MatAnyWritable X>
             }
 
             for (std::size_t col = 0; col < K; ++col) {
-                rhs(r, col) -= factor * rhs(k, col);
+                x(r, col) -= factor * x(k, col);
             }
         }
     }
 
-    // Back substitution for each RHS column.
+    // Back substitution for every RHS column.
     for (std::size_t col = 0; col < K; ++col) {
         for (std::size_t ii = N; ii-- > 0;) {
-            T sum = rhs(ii, col);
+            T sum = x(ii, col);
 
             for (std::size_t c = ii + 1; c < N; ++c) {
                 sum -= lu(ii, c) * x(c, col);
@@ -1437,7 +1449,7 @@ template <MatAnyReadable A, MatAnyWritable Out>
 ) noexcept {
     using T = mat_value_t<A>;
 
-    if (std::abs(a(0, 0)) <= tolerance) {
+    if (abs_value(a(0, 0)) <= tolerance) {
         set_zero(out);
         return false;
     }
@@ -1469,7 +1481,7 @@ template <MatAnyReadable A, MatAnyWritable Out>
 
     const T det_scale = scale * scale;
 
-    if (std::abs(d) <= tolerance * det_scale) {
+    if (abs_value(d) <= tolerance * det_scale) {
         set_zero(out);
         return false;
     }
@@ -1532,7 +1544,7 @@ template <MatAnyReadable A, MatAnyWritable Out>
 
     const T det_scale = scale * scale * scale;
 
-    if (std::abs(d) <= tolerance * det_scale) {
+    if (abs_value(d) <= tolerance * det_scale) {
         set_zero(out);
         return false;
     }
@@ -1583,10 +1595,10 @@ template <MatAnyReadable A, MatAnyWritable Out>
 
     for (std::size_t k = 0; k < N; ++k) {
         std::size_t pivot = k;
-        T pivot_abs = std::abs(lhs(k, k));
+        T pivot_abs = abs_value(lhs(k, k));
 
         for (std::size_t r = k + 1; r < N; ++r) {
-            const T candidate_abs = std::abs(lhs(r, k));
+            const T candidate_abs = abs_value(lhs(r, k));
 
             if (candidate_abs > pivot_abs) {
                 pivot = r;
