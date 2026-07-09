@@ -1309,6 +1309,117 @@ template <MatAnyReadable A, VecAnyReadable B>
     return x;
 }
 
+template <MatAnyReadable A, MatAnyReadable B, MatAnyWritable X>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             (mat_rows_v<B> == mat_rows_v<A>) &&
+             (mat_rows_v<X> == mat_rows_v<A>) &&
+             (mat_cols_v<X> == mat_cols_v<B>) &&
+             std::same_as<mat_value_t<A>, mat_value_t<B>> &&
+             std::same_as<mat_value_t<A>, mat_value_t<X>> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] constexpr bool linsolve(
+    const A& a,
+    const B& b,
+    X& x,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+
+    constexpr std::size_t N = mat_rows_v<A>;
+    constexpr std::size_t K = mat_cols_v<B>;
+
+    Mat<N, N, T> lu{a};
+    Mat<N, K, T> rhs{b};
+
+    const T scale = detail::max_abs_entry(lu);
+
+    if (scale <= T{}) {
+        set_zero(x);
+        return false;
+    }
+
+    // Gaussian elimination with partial pivoting.
+    for (std::size_t k = 0; k < N; ++k) {
+        std::size_t pivot = k;
+        T pivot_abs = std::abs(lu(k, k));
+
+        for (std::size_t r = k + 1; r < N; ++r) {
+            const T candidate_abs = std::abs(lu(r, k));
+
+            if (candidate_abs > pivot_abs) {
+                pivot = r;
+                pivot_abs = candidate_abs;
+            }
+        }
+
+        if (pivot_abs <= tolerance * scale) {
+            set_zero(x);
+            return false;
+        }
+
+        if (pivot != k) {
+            detail::swap_rows(lu, pivot, k);
+            detail::swap_rows(rhs, pivot, k);
+        }
+
+        const T pivot_value = lu(k, k);
+
+        for (std::size_t r = k + 1; r < N; ++r) {
+            const T factor = lu(r, k) / pivot_value;
+            lu(r, k) = T{};
+
+            for (std::size_t c = k + 1; c < N; ++c) {
+                lu(r, c) -= factor * lu(k, c);
+            }
+
+            for (std::size_t col = 0; col < K; ++col) {
+                rhs(r, col) -= factor * rhs(k, col);
+            }
+        }
+    }
+
+    // Back substitution for each RHS column.
+    for (std::size_t col = 0; col < K; ++col) {
+        for (std::size_t ii = N; ii-- > 0;) {
+            T sum = rhs(ii, col);
+
+            for (std::size_t c = ii + 1; c < N; ++c) {
+                sum -= lu(ii, c) * x(c, col);
+            }
+
+            x(ii, col) = sum / lu(ii, ii);
+        }
+    }
+
+    return true;
+}
+
+template <MatAnyReadable A, MatAnyReadable B>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             (mat_rows_v<B> == mat_rows_v<A>) &&
+             std::same_as<mat_value_t<A>, mat_value_t<B>> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] inline auto linsolve(
+    const A& a,
+    const B& b,
+    mat_value_t<A> tolerance = default_tolerance<mat_value_t<A>>()
+) {
+    using T = mat_value_t<A>;
+
+    constexpr std::size_t N = mat_rows_v<A>;
+    constexpr std::size_t K = mat_cols_v<B>;
+
+    Mat<N, K, T> x{};
+
+    if (!linsolve(a, b, x, tolerance)) {
+        throw std::runtime_error{
+            "linsolve() failed: matrix is singular or ill-conditioned."
+        };
+    }
+
+    return x;
+}
+
 // -----------------------------------------------------------------------------
 // Inverse matrix functions
 // -----------------------------------------------------------------------------
@@ -1753,6 +1864,14 @@ static_assert(requires(Mat3ConstView a, Vec3ConstView b, Vec3 x) {
 
 static_assert(requires(Mat3ConstView a, Mat3 out) {
     inverse(a, out);
+});
+
+static_assert(requires(Mat3 A, Mat<3, 2> B, Mat<3, 2> X) {
+    linsolve(A, B, X);
+});
+
+static_assert(requires(Mat3 A, Mat<3, 2> B) {
+    linsolve(A, B);
 });
 
 } // namespace simkit
