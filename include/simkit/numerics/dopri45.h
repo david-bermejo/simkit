@@ -29,7 +29,7 @@ struct Dopri45AdaptiveResult {
 // Error norm
 // -----------------------------------------------------------------------------
 
-template <typename State>
+template <VecAnyReadable State>
 double dopri45_error_norm(
     const State& x,
     const State& x_next,
@@ -37,7 +37,7 @@ double dopri45_error_norm(
     double absoluteTolerance,
     double relativeTolerance
 ) {
-    constexpr std::size_t N = std::tuple_size_v<State>;
+    constexpr std::size_t N = vec_size_v<State>;
 
     double sum = 0.0;
 
@@ -67,7 +67,8 @@ double dopri45_error_norm(
 //   error  = x_5 - x_4
 // -----------------------------------------------------------------------------
 
-template <typename State, typename Dynamics>
+template <VecAnyReadable State, typename Dynamics>
+    requires VecAnyWritable<State>
 Dopri45StepResult dopri45_step(
     Dynamics&& dynamics,
     double t,
@@ -77,8 +78,6 @@ Dopri45StepResult dopri45_step(
     State& error,
     const SolverConfig& config
 ) {
-    constexpr std::size_t N = std::tuple_size_v<State>;
-
     State k1{};
     State k2{};
     State k3{};
@@ -89,96 +88,80 @@ Dopri45StepResult dopri45_step(
     State x_tmp{};
 
     // k1
-    std::invoke(dynamics, t, x, k1);
+    dynamics(t, x, k1);
 
     // k2
-    for (std::size_t i = 0; i < N; ++i) {
-        x_tmp[i] = x[i] + dt * (1.0 / 5.0) * k1[i];
-    }
+    x_tmp = x + dt * (1.0 / 5.0) * k1;
 
     dynamics(t + dt * (1.0 / 5.0), x_tmp, k2);
 
     // k3
-    for (std::size_t i = 0; i < N; ++i) {
-        x_tmp[i] = x[i] + dt * (
-            (3.0 / 40.0) * k1[i]
-          + (9.0 / 40.0) * k2[i]
-        );
-    }
+    x_tmp = x + dt * (
+        (3.0 / 40.0) * k1
+      + (9.0 / 40.0) * k2
+    );
 
     dynamics(t + dt * (3.0 / 10.0), x_tmp, k3);
 
     // k4
-    for (std::size_t i = 0; i < N; ++i) {
-        x_tmp[i] = x[i] + dt * (
-            (44.0 / 45.0) * k1[i]
-          + (-56.0 / 15.0) * k2[i]
-          + (32.0 / 9.0) * k3[i]
-        );
-    }
+    x_tmp = x + dt * (
+        (44.0 / 45.0) * k1
+      + (-56.0 / 15.0) * k2
+      + (32.0 / 9.0) * k3
+    );
 
     dynamics(t + dt * (4.0 / 5.0), x_tmp, k4);
 
     // k5
-    for (std::size_t i = 0; i < N; ++i) {
-        x_tmp[i] = x[i] + dt * (
-            (19372.0 / 6561.0) * k1[i]
-          + (-25360.0 / 2187.0) * k2[i]
-          + (64448.0 / 6561.0) * k3[i]
-          + (-212.0 / 729.0) * k4[i]
-        );
-    }
+    x_tmp = x + dt * (
+        (19372.0 / 6561.0) * k1
+      + (-25360.0 / 2187.0) * k2
+      + (64448.0 / 6561.0) * k3
+      + (-212.0 / 729.0) * k4
+    );
 
     dynamics(t + dt * (8.0 / 9.0), x_tmp, k5);
 
     // k6
-    for (std::size_t i = 0; i < N; ++i) {
-        x_tmp[i] = x[i] + dt * (
-            (9017.0 / 3168.0) * k1[i]
-          + (-355.0 / 33.0) * k2[i]
-          + (46732.0 / 5247.0) * k3[i]
-          + (49.0 / 176.0) * k4[i]
-          + (-5103.0 / 18656.0) * k5[i]
-        );
-    }
+    x_tmp = x + dt * (
+        (9017.0 / 3168.0) * k1
+      + (-355.0 / 33.0) * k2
+      + (46732.0 / 5247.0) * k3
+      + (49.0 / 176.0) * k4
+      + (-5103.0 / 18656.0) * k5
+    );
 
     dynamics(t + dt, x_tmp, k6);
 
     // k7
-    for (std::size_t i = 0; i < N; ++i) {
-        x_tmp[i] = x[i] + dt * (
-            (35.0 / 384.0) * k1[i]
-          + (500.0 / 1113.0) * k3[i]
-          + (125.0 / 192.0) * k4[i]
-          + (-2187.0 / 6784.0) * k5[i]
-          + (11.0 / 84.0) * k6[i]
-        );
-    }
+    x_tmp = x + dt * (
+        (35.0 / 384.0) * k1
+      + (500.0 / 1113.0) * k3
+      + (125.0 / 192.0) * k4
+      + (-2187.0 / 6784.0) * k5
+      + (11.0 / 84.0) * k6
+    );
 
     dynamics(t + dt, x_tmp, k7);
 
     // 5th order solution
-    for (std::size_t i = 0; i < N; ++i) {
-        x_next[i] = x[i] + dt * (
-            (35.0 / 384.0) * k1[i]
-          + (500.0 / 1113.0) * k3[i]
-          + (125.0 / 192.0) * k4[i]
-          + (-2187.0 / 6784.0) * k5[i]
-          + (11.0 / 84.0) * k6[i]
-        );
-    }
+    x_next = x + dt * (
+        (35.0 / 384.0) * k1
+      + (500.0 / 1113.0) * k3
+      + (125.0 / 192.0) * k4
+      + (-2187.0 / 6784.0) * k5
+      + (11.0 / 84.0) * k6
+    );
 
     // Error = x_5 - x_4
-    for (std::size_t i = 0; i < N; ++i) {
-        error[i] = dt * (
-            (71.0 / 57600.0) * k1[i]
-          + (-71.0 / 16695.0) * k3[i]
-          + (71.0 / 1920.0) * k4[i]
-          + (-17253.0 / 339200.0) * k5[i]
-          + (22.0 / 525.0) * k6[i]
-          + (-1.0 / 40.0) * k7[i]
-        );
-    }
+    error = dt * (
+        (71.0 / 57600.0) * k1
+      + (-71.0 / 16695.0) * k3
+      + (71.0 / 1920.0) * k4
+      + (-17253.0 / 339200.0) * k5
+      + (22.0 / 525.0) * k6
+      + (-1.0 / 40.0) * k7
+    );
 
     const double errorNorm = dopri45_error_norm(
         x,

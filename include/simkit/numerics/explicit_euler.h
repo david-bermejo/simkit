@@ -2,6 +2,7 @@
 
 #include "simkit/core/model_concepts.h"
 #include "simkit/numerics/solver_config.h"
+#include "simkit/math/vec.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,7 +20,8 @@ namespace simkit {
 //   input is held constant during [t, t + dt].
 // -----------------------------------------------------------------------------
 
-template <typename State, typename Dynamics>
+template <VecAnyReadable State, typename Dynamics>
+    requires VecAnyWritable<State>
 void explicit_euler_step(
     Dynamics&& dynamics,
     double t,
@@ -27,15 +29,24 @@ void explicit_euler_step(
     const State& x,
     State& x_next
 ) {
-    constexpr std::size_t N = std::tuple_size_v<State>;
-
     State dx{};
 
     dynamics(t, x, dx);
 
-    for (std::size_t i = 0; i < N; ++i) {
-        x_next[i] = x[i] + dt * dx[i];
-    }
+    x_next = x + dt * dx;
+}
+
+template <VecAnyReadable State, typename Dynamics>
+    requires VecAnyWritable<State>
+[[nodiscard]] constexpr State explicit_euler_step(
+    Dynamics&& dynamics,
+    double t,
+    double dt,
+    const State& x
+) {
+    State x_next{};
+    explicit_euler_step(dynamics, t, dt, x, x_next);
+    return x_next;
 }
 
 template <DynamicModel M>

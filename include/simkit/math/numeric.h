@@ -15,6 +15,11 @@ template <std::floating_point T>
     return value < T{} ? -value : value;
 }
 
+template <typename T>
+[[nodiscard]] constexpr bool scalar_near(T a, T b, T tolerance) noexcept {
+    return abs_value(a - b) <= tolerance;
+}
+
 namespace detail {
 
 template <std::floating_point T>

@@ -3,6 +3,8 @@
 #include "simkit/math/mat.h"
 #include "simkit/math/ordschur.h"
 #include "simkit/math/numeric.h"
+#include "simkit/control/concepts.h"
+#include "simkit/control/state_space.h"
 
 #include <concepts>
 #include <cstddef>
@@ -40,27 +42,6 @@ namespace simkit::control {
 // - (Q^(1/2), A) must be detectable.
 // - The Hamiltonian must have no eigenvalues on the imaginary axis.
 
-namespace detail {
-
-template <MatAnyWritable M>
-    requires (mat_rows_v<M> == mat_cols_v<M>) &&
-             std::floating_point<mat_value_t<M>>
-constexpr void symmetrize_in_place(M& m) noexcept {
-    using T = mat_value_t<M>;
-
-    constexpr std::size_t N = mat_rows_v<M>;
-
-    for (std::size_t r = 0; r < N; ++r) {
-        for (std::size_t c = r + 1; c < N; ++c) {
-            const T value = T{0.5} * (m(r, c) + m(c, r));
-            m(r, c) = value;
-            m(c, r) = value;
-        }
-    }
-}
-
-} // namespace detail
-
 template <std::size_t States, std::size_t Inputs, typename T = double>
 struct LqrDecomposition {
     Mat<Inputs, States, T> k{};
@@ -68,29 +49,14 @@ struct LqrDecomposition {
 };
 
 template <
-    MatAnyReadable AMat,
-    MatAnyReadable BMat,
-    MatAnyReadable QMat,
-    MatAnyReadable RMat,
-    MatAnyWritable KMat,
-    MatAnyWritable PMat
+    typename AMat,
+    typename BMat,
+    typename QMat,
+    typename RMat,
+    typename KMat,
+    typename PMat
 >
-    requires (mat_rows_v<AMat> == mat_cols_v<AMat>) &&
-             (mat_rows_v<QMat> == mat_rows_v<AMat>) &&
-             (mat_cols_v<QMat> == mat_cols_v<AMat>) &&
-             (mat_rows_v<BMat> == mat_rows_v<AMat>) &&
-             (mat_rows_v<RMat> == mat_cols_v<BMat>) &&
-             (mat_cols_v<RMat> == mat_cols_v<BMat>) &&
-             (mat_rows_v<KMat> == mat_cols_v<BMat>) &&
-             (mat_cols_v<KMat> == mat_rows_v<AMat>) &&
-             (mat_rows_v<PMat> == mat_rows_v<AMat>) &&
-             (mat_cols_v<PMat> == mat_cols_v<AMat>) &&
-             std::same_as<mat_value_t<AMat>, mat_value_t<BMat>> &&
-             std::same_as<mat_value_t<AMat>, mat_value_t<QMat>> &&
-             std::same_as<mat_value_t<AMat>, mat_value_t<RMat>> &&
-             std::same_as<mat_value_t<AMat>, mat_value_t<KMat>> &&
-             std::same_as<mat_value_t<AMat>, mat_value_t<PMat>> &&
-             std::floating_point<mat_value_t<AMat>>
+    requires ContinuousLqrOutput<AMat, BMat, QMat, RMat, KMat, PMat>
 [[nodiscard]] constexpr bool lqr_continuous(
     const AMat& a,
     const BMat& b,
@@ -185,7 +151,7 @@ template <
     }
 
     transpose(p_t, p);
-    detail::symmetrize_in_place(p);
+    symmetrize(p);
 
     // K = R^{-1} B^T P.
     multiply(r_inv_bt, p, k);
@@ -193,17 +159,13 @@ template <
     return is_finite(k) && is_finite(p);
 }
 
-template <MatAnyReadable AMat, MatAnyReadable BMat, MatAnyReadable QMat, MatAnyReadable RMat>
-    requires (mat_rows_v<AMat> == mat_cols_v<AMat>) &&
-             (mat_rows_v<QMat> == mat_rows_v<AMat>) &&
-             (mat_cols_v<QMat> == mat_cols_v<AMat>) &&
-             (mat_rows_v<BMat> == mat_rows_v<AMat>) &&
-             (mat_rows_v<RMat> == mat_cols_v<BMat>) &&
-             (mat_cols_v<RMat> == mat_cols_v<BMat>) &&
-             std::same_as<mat_value_t<AMat>, mat_value_t<BMat>> &&
-             std::same_as<mat_value_t<AMat>, mat_value_t<QMat>> &&
-             std::same_as<mat_value_t<AMat>, mat_value_t<RMat>> &&
-             std::floating_point<mat_value_t<AMat>>
+template <
+    typename AMat,
+    typename BMat,
+    typename QMat,
+    typename RMat
+>
+    requires ContinuousLqrProblem<AMat, BMat, QMat, RMat>
 [[nodiscard]] inline auto lqr_continuous(
     const AMat& a,
     const BMat& b,
@@ -282,108 +244,145 @@ template <MatAnyReadable AMat, MatAnyReadable BMat, MatAnyReadable QMat, MatAnyR
 }
 
 // -----------------------------------------------------------------------------
-// Static checks
+// State-space overloads
 // -----------------------------------------------------------------------------
 
-static_assert(std::same_as<
-    decltype(LqrDecomposition<3, 2, float>{}.k),
-    Mat<2, 3, float>
->);
-
-static_assert(std::same_as<
-    decltype(LqrDecomposition<3, 2, float>{}.p),
-    Mat<3, 3, float>
->);
-
-static_assert(requires(
-    const Mat<2, 2, double>& a,
-    const Mat<2, 1, double>& b,
-    const Mat<2, 2, double>& q,
-    const Mat<1, 1, double>& r,
-    Mat<1, 2, double>& k,
-    Mat<2, 2, double>& p
-) {
-    { lqr_continuous(a, b, q, r, k, p) } -> std::same_as<bool>;
-    { lqr(a, b, q, r, k, p) } -> std::same_as<bool>;
-});
-
-static_assert(requires(
-    const Mat<2, 2, double>& a,
-    const Mat<2, 1, double>& b,
-    const Mat<2, 2, double>& q,
-    const Mat<1, 1, double>& r
-) {
-    { lqr_continuous(a, b, q, r) } -> std::same_as<LqrDecomposition<2, 1, double>>;
-    { lqr(a, b, q, r) } -> std::same_as<LqrDecomposition<2, 1, double>>;
-});
-
-namespace detail {
-
-template <typename T>
-[[nodiscard]] constexpr bool scalar_near(T a, T b, T tolerance) noexcept {
-    return abs_value(a - b) <= tolerance;
-}
-
-template <typename T>
-[[nodiscard]] constexpr bool lqr_continuous_double_integrator_static_check() noexcept {
-    const Mat<2, 2, T> a{
-        T{0}, T{1},
-        T{0}, T{0}
-    };
-
-    const Mat<2, 1, T> b{
-        T{0},
-        T{1}
-    };
-
-    const Mat<2, 2, T> q{
-        T{1}, T{0},
-        T{0}, T{1}
-    };
-
-    const Mat<1, 1, T> r{
-        T{1}
-    };
-
-    Mat<1, 2, T> k{};
-    Mat<2, 2, T> p{};
-
-    constexpr std::size_t max_schur_iterations = 256;
-    constexpr T solver_tolerance = T{1e-12};
-
-    if (!lqr_continuous(a, b, q, r, k, p, max_schur_iterations, solver_tolerance)) {
-        return false;
-    }
-
-    constexpr T sqrt3 = T{1.7320508075688772935274463415058723669428};
-    constexpr T check_tolerance = T{1e-7};
-
-    return scalar_near(k(0, 0), T{1}, check_tolerance) &&
-           scalar_near(k(0, 1), sqrt3, check_tolerance) &&
-
-           scalar_near(p(0, 0), sqrt3, check_tolerance) &&
-           scalar_near(p(0, 1), T{1}, check_tolerance) &&
-           scalar_near(p(1, 0), T{1}, check_tolerance) &&
-           scalar_near(p(1, 1), sqrt3, check_tolerance);
-}
-
-template <typename KMat>
-concept AcceptsDoubleIntegratorLqrK = requires(
-    const Mat<2, 2, double>& a,
-    const Mat<2, 1, double>& b,
-    const Mat<2, 2, double>& q,
-    const Mat<1, 1, double>& r,
+template <
+    std::size_t States,
+    std::size_t Inputs,
+    std::size_t Outputs,
+    typename T,
+    typename QMat,
+    typename RMat,
+    typename KMat,
+    typename PMat
+>
+    requires ContinuousLqrOutput<
+        Mat<States, States, T>,
+        Mat<States, Inputs, T>,
+        QMat,
+        RMat,
+        KMat,
+        PMat
+    >
+[[nodiscard]] constexpr bool lqr_continuous(
+    const StateSpaceContinuous<States, Inputs, Outputs, T>& sys,
+    const QMat& q_weight,
+    const RMat& r_weight,
     KMat& k,
-    Mat<2, 2, double>& p
+    PMat& p,
+    std::size_t max_schur_iterations = 0,
+    T tolerance = default_tolerance<T>() * T{100}
+) noexcept {
+    return lqr_continuous(
+        sys.a,
+        sys.b,
+        q_weight,
+        r_weight,
+        k,
+        p,
+        max_schur_iterations,
+        tolerance
+    );
+}
+
+template <
+    std::size_t States,
+    std::size_t Inputs,
+    std::size_t Outputs,
+    typename T,
+    typename QMat,
+    typename RMat
+>
+    requires ContinuousLqrProblem<
+        Mat<States, States, T>,
+        Mat<States, Inputs, T>,
+        QMat,
+        RMat
+    >
+[[nodiscard]] inline auto lqr_continuous(
+    const StateSpaceContinuous<States, Inputs, Outputs, T>& sys,
+    const QMat& q_weight,
+    const RMat& r_weight,
+    std::size_t max_schur_iterations = 0,
+    T tolerance = default_tolerance<T>() * T{100}
 ) {
-    lqr_continuous(a, b, q, r, k, p);
-};
+    return lqr_continuous(
+        sys.a,
+        sys.b,
+        q_weight,
+        r_weight,
+        max_schur_iterations,
+        tolerance
+    );
+}
 
-} // namespace detail
+template <
+    std::size_t States,
+    std::size_t Inputs,
+    std::size_t Outputs,
+    typename T,
+    typename QMat,
+    typename RMat,
+    typename KMat,
+    typename PMat
+>
+    requires ContinuousLqrOutput<
+        Mat<States, States, T>,
+        Mat<States, Inputs, T>,
+        QMat,
+        RMat,
+        KMat,
+        PMat
+    >
+[[nodiscard]] constexpr bool lqr(
+    const StateSpaceContinuous<States, Inputs, Outputs, T>& sys,
+    const QMat& q_weight,
+    const RMat& r_weight,
+    KMat& k,
+    PMat& p,
+    std::size_t max_schur_iterations = 0,
+    T tolerance = default_tolerance<T>() * T{100}
+) noexcept {
+    return lqr_continuous(
+        sys,
+        q_weight,
+        r_weight,
+        k,
+        p,
+        max_schur_iterations,
+        tolerance
+    );
+}
 
-static_assert(detail::AcceptsDoubleIntegratorLqrK<Mat<1, 2, double>>);
-static_assert(!detail::AcceptsDoubleIntegratorLqrK<Mat<2, 1, double>>);
-
-static_assert(detail::lqr_continuous_double_integrator_static_check<double>());
+template <
+    std::size_t States,
+    std::size_t Inputs,
+    std::size_t Outputs,
+    typename T,
+    typename QMat,
+    typename RMat
+>
+    requires ContinuousLqrProblem<
+        Mat<States, States, T>,
+        Mat<States, Inputs, T>,
+        QMat,
+        RMat
+    >
+[[nodiscard]] inline auto lqr(
+    const StateSpaceContinuous<States, Inputs, Outputs, T>& sys,
+    const QMat& q_weight,
+    const RMat& r_weight,
+    std::size_t max_schur_iterations = 0,
+    T tolerance = default_tolerance<T>() * T{100}
+) {
+    return lqr_continuous(
+        sys,
+        q_weight,
+        r_weight,
+        max_schur_iterations,
+        tolerance
+    );
+}
 
 } // namespace simkit::control

@@ -1,30 +1,21 @@
 #pragma once
 
-#include <array>
 #include <concepts>
 #include <cstddef>
-#include <tuple>
 #include <type_traits>
 
 #include "sample_time.h"
-#include "../numerics/solver_config.h"
+#include "simkit/numerics/solver_config.h"
+#include "simkit/math/vec.h"
 
 namespace simkit {
 
-template <typename T>
-struct is_std_array : std::false_type {};
-
-template <typename T, std::size_t N>
-struct is_std_array<std::array<T, N>> : std::true_type {};
-
-template <typename T>
-inline constexpr bool is_std_array_v = is_std_array<T>::value;
-
-template <typename T>
-concept StateArray =
-    is_std_array_v<T> &&
-    std::same_as<typename T::value_type, double> &&
-    (std::tuple_size_v<T> > 0);
+template <typename S>
+concept StateVector =
+    VecAnyReadable<S> &&
+    VecAnyWritable<S> &&
+    std::floating_point<vec_value_t<S>> &&
+    (vec_size_v<S> > 0);
 
 template <typename M>
 concept HasIO = requires {
@@ -44,7 +35,7 @@ concept DynamicModel =
     requires {
         typename M::State;
     } &&
-    StateArray<typename M::State> &&
+    StateVector<typename M::State> &&
     requires(
         M& model,
         const M& cmodel,

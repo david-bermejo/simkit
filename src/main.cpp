@@ -51,7 +51,7 @@ int main() {
         }
     };
 
-    system.plant().state() = {0.0, 0.0};
+    system.plant().state() = simkit::Vec2{0.0, 0.0};
 
     const auto& config = system.config();
 

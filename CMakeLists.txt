@@ -4,6 +4,42 @@ project(simkit LANGUAGES CXX)
 
 include(FetchContent)
 
+option(SIMKIT_BUILD_TESTS "Build SimKit tests" ON)
+
+# ------------------------------------------------------------------------------
+# Header-only / common SimKit target
+# ------------------------------------------------------------------------------
+
+add_library(simkit INTERFACE)
+
+target_compile_features(simkit
+    INTERFACE
+        cxx_std_23
+)
+
+target_include_directories(simkit
+    INTERFACE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+if (MSVC)
+    target_compile_options(simkit
+        INTERFACE
+            /W4
+    )
+else()
+    target_compile_options(simkit
+        INTERFACE
+            -Wall
+            -Wextra
+            -Wpedantic
+    )
+endif()
+
+# ------------------------------------------------------------------------------
+# External dependencies
+# ------------------------------------------------------------------------------
+
 FetchContent_Declare(
     matplotplusplus
     GIT_REPOSITORY https://github.com/alandefreitas/matplotplusplus.git
@@ -13,6 +49,10 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(matplotplusplus)
 
+# ------------------------------------------------------------------------------
+# Main app
+# ------------------------------------------------------------------------------
+
 add_executable(simkit_app
     src/main.cpp
     src/models/dynamics/mass_damper.cpp
@@ -20,23 +60,17 @@ add_executable(simkit_app
     src/models/environment/earth_gravity_model.cpp
 )
 
-target_compile_features(simkit_app
-    PRIVATE
-        cxx_std_23
-)
-
-target_include_directories(simkit_app
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-
 target_link_libraries(simkit_app
     PRIVATE
+        simkit
         matplot
 )
 
-if (MSVC)
-    target_compile_options(simkit_app PRIVATE /W4)
-else()
-    target_compile_options(simkit_app PRIVATE -Wall -Wextra -Wpedantic)
+# ------------------------------------------------------------------------------
+# Tests
+# ------------------------------------------------------------------------------
+
+if (SIMKIT_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
 endif()

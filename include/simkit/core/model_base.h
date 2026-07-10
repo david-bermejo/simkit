@@ -2,6 +2,7 @@
 
 #include "simkit/core/model_concepts.h"
 #include "simkit/core/sample_time.h"
+#include "simkit/math/vec.h"
 #include "simkit/numerics/solver_config.h"
 
 #include <array>
@@ -108,7 +109,7 @@ template <typename Derived, std::size_t N, typename T = double>
 class DynamicModelBase :
     public ModelBase<Derived, DynamicModelTag> {
 public:
-    using State = std::array<T, N>;
+    using State = Vec<N, T>;
 
     State& state() noexcept {
         return state_;

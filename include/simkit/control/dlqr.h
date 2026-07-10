@@ -1,134 +1,173 @@
 #pragma once
 
+#include "simkit/control/concepts.h"
+#include "simkit/control/state_space.h"
 #include "simkit/math/mat.h"
 #include "simkit/math/numeric.h"
 
-#include <cmath>
 #include <cstddef>
 #include <stdexcept>
 
 namespace simkit::control {
 
 template <
-    std::size_t N,
-    std::size_t M,
+    std::size_t States,
+    std::size_t Inputs,
     typename T = double
 >
-struct DiscreteLqrResult {
-    Mat<M, N, T> K{};
-    Mat<N, N, T> P{};
+struct DlqrDecomposition {
+    Mat<Inputs, States, T> k{};
+    Mat<States, States, T> p{};
     std::size_t iterations = 0;
     bool converged = false;
 };
 
+// -----------------------------------------------------------------------------
+// Discrete-time LQR / DARE solver through Riccati iteration
+// -----------------------------------------------------------------------------
+//
+// Solves the discrete-time algebraic Riccati equation iteratively:
+//
+//     P = Q + A^T P A
+//           - A^T P B (R + B^T P B)^-1 B^T P A
+//
+// and computes:
+//
+//     K = (R + B^T P B)^-1 B^T P A
+//
+// so that:
+//
+//     u[k] = -K x[k]
+//
+
 template <
-    std::size_t N,
-    std::size_t M,
-    typename T = double
+    typename AMat,
+    typename BMat,
+    typename QMat,
+    typename RMat
 >
-[[nodiscard]] constexpr DiscreteLqrResult<N, M, T> dlqr(
-    const Mat<N, N, T>& A,
-    const Mat<N, M, T>& B,
-    const Mat<N, N, T>& Q,
-    const Mat<M, M, T>& R,
-    T tolerance = default_tolerance<T>(),
+    requires DiscreteLqrProblem<AMat, BMat, QMat, RMat>
+[[nodiscard]] constexpr auto dlqr(
+    const AMat& a,
+    const BMat& b,
+    const QMat& q_weight,
+    const RMat& r_weight,
+    mat_value_t<AMat> tolerance =
+        default_tolerance<mat_value_t<AMat>>() * mat_value_t<AMat>{100},
     std::size_t max_iterations = 1000
-) {
-    DiscreteLqrResult<N, M, T> result{};
+) noexcept {
+    using T = mat_value_t<AMat>;
 
-    Mat<N, N, T> P = Q;
+    constexpr std::size_t N = mat_rows_v<AMat>;
+    constexpr std::size_t M = mat_cols_v<BMat>;
 
-    const auto At = transposed(A);
-    const auto Bt = transposed(B);
+    DlqrDecomposition<N, M, T> result{};
+
+    if (!is_finite(a) ||
+        !is_finite(b) ||
+        !is_finite(q_weight) ||
+        !is_finite(r_weight)) {
+        set_zero(result.k);
+        set_zero(result.p);
+        result.iterations = 0;
+        result.converged = false;
+        return result;
+    }
+
+    Mat<N, N, T> p{};
+    assign(q_weight, p);
+    symmetrize(p);
+
+    const auto a_t = transposed(a);
+    const auto b_t = transposed(b);
 
     for (std::size_t iter = 0; iter < max_iterations; ++iter) {
-        const auto PA = P * A;
-        const auto PB = P * B;
+        const auto p_a = p * a;
+        const auto p_b = p * b;
 
-        const auto S = R + Bt * PB;
+        const auto s = r_weight + b_t * p_b;
+        const auto rhs = b_t * p_a;
 
-        const auto BtPA = Bt * PA;
+        Mat<M, N, T> k_iter{};
 
-        Mat<M, N, T> K_iter{};
-
-        if (!linsolve(S, BtPA, K_iter, tolerance)) {
-            result.P = P;
+        if (!linsolve(s, rhs, k_iter, tolerance)) {
+            result.p = p;
             result.iterations = iter;
             result.converged = false;
-            set_zero(result.K);
+            set_zero(result.k);
             return result;
         }
 
-        const auto P_next =
-            Q
-          + At * PA
-          - At * PB * K_iter;
+        auto p_next =
+            q_weight
+          + a_t * p_a
+          - a_t * p_b * k_iter;
 
-        if (is_approx(P_next, P, tolerance)) {
-            result.P = P_next;
+        symmetrize(p_next);
+
+        if (is_approx(p_next, p, tolerance)) {
+            result.p = p_next;
             result.iterations = iter + 1;
             result.converged = true;
 
-            const auto P_final_A =
-                result.P * A;
+            const auto p_final_a = result.p * a;
+            const auto p_final_b = result.p * b;
 
-            const auto P_final_B =
-                result.P * B;
+            const auto s_final = r_weight + b_t * p_final_b;
+            const auto rhs_final = b_t * p_final_a;
 
-            const auto S_final =
-                R + Bt * P_final_B;
-
-            const auto rhs_final =
-                Bt * P_final_A;
-
-            if (!linsolve(S_final, rhs_final, result.K, tolerance)) {
+            if (!linsolve(s_final, rhs_final, result.k, tolerance)) {
                 result.converged = false;
-                set_zero(result.K);
+                set_zero(result.k);
             }
 
             return result;
         }
 
-        P = P_next;
+        p = p_next;
     }
 
-    result.P = P;
+    result.p = p;
     result.iterations = max_iterations;
     result.converged = false;
 
-    const auto P_final_A =
-        result.P * A;
+    const auto p_final_a = result.p * a;
+    const auto p_final_b = result.p * b;
 
-    const auto P_final_B =
-        result.P * B;
+    const auto s_final = r_weight + b_t * p_final_b;
+    const auto rhs_final = b_t * p_final_a;
 
-    const auto S_final =
-        R + Bt * P_final_B;
-
-    const auto rhs_final =
-        Bt * P_final_A;
-
-    if (!linsolve(S_final, rhs_final, result.K, tolerance)) {
-        set_zero(result.K);
+    if (!linsolve(s_final, rhs_final, result.k, tolerance)) {
+        set_zero(result.k);
     }
 
     return result;
 }
 
 template <
-    std::size_t N,
-    std::size_t M,
-    typename T = double
+    typename AMat,
+    typename BMat,
+    typename QMat,
+    typename RMat
 >
-[[nodiscard]] inline Mat<M, N, T> dlqr_gain(
-    const Mat<N, N, T>& A,
-    const Mat<N, M, T>& B,
-    const Mat<N, N, T>& Q,
-    const Mat<M, M, T>& R,
-    T tolerance = default_tolerance<T>(),
+    requires DiscreteLqrProblem<AMat, BMat, QMat, RMat>
+[[nodiscard]] inline auto dlqr_gain(
+    const AMat& a,
+    const BMat& b,
+    const QMat& q_weight,
+    const RMat& r_weight,
+    mat_value_t<AMat> tolerance =
+        default_tolerance<mat_value_t<AMat>>() * mat_value_t<AMat>{100},
     std::size_t max_iterations = 1000
 ) {
-    const auto result = dlqr(A, B, Q, R, tolerance, max_iterations);
+    const auto result = dlqr(
+        a,
+        b,
+        q_weight,
+        r_weight,
+        tolerance,
+        max_iterations
+    );
 
     if (!result.converged) {
         throw std::runtime_error{
@@ -136,26 +175,73 @@ template <
         };
     }
 
-    return result.K;
+    return result.k;
 }
 
-static_assert([] {
-    const Mat1 A{1.0};
-    const Mat1 B{1.0};
-    const Mat1 Q{1.0};
-    const Mat1 R{1.0};
+// -----------------------------------------------------------------------------
+// State-space overloads
+// -----------------------------------------------------------------------------
 
-    const auto result = dlqr(A, B, Q, R, 1e-12, 200);
+template <
+    std::size_t States,
+    std::size_t Inputs,
+    std::size_t Outputs,
+    typename T,
+    typename QMat,
+    typename RMat
+>
+    requires DiscreteLqrProblem<
+        Mat<States, States, T>,
+        Mat<States, Inputs, T>,
+        QMat,
+        RMat
+    >
+[[nodiscard]] constexpr auto dlqr(
+    const StateSpaceDiscrete<States, Inputs, Outputs, T>& sys,
+    const QMat& q_weight,
+    const RMat& r_weight,
+    T tolerance = default_tolerance<T>() * T{100},
+    std::size_t max_iterations = 1000
+) noexcept {
+    return dlqr(
+        sys.a,
+        sys.b,
+        q_weight,
+        r_weight,
+        tolerance,
+        max_iterations
+    );
+}
 
-    if (!result.converged) {
-        return false;
-    }
-
-    constexpr double expected_P = 1.6180339887498948482;
-    constexpr double expected_K = 0.6180339887498948482;
-
-    return abs_value(result.P(0, 0) - expected_P) < 1e-10
-        && abs_value(result.K(0, 0) - expected_K) < 1e-10;
-}());
+template <
+    std::size_t States,
+    std::size_t Inputs,
+    std::size_t Outputs,
+    typename T,
+    typename QMat,
+    typename RMat
+>
+    requires DiscreteLqrProblem<
+        Mat<States, States, T>,
+        Mat<States, Inputs, T>,
+        QMat,
+        RMat
+    >
+[[nodiscard]] inline auto dlqr_gain(
+    const StateSpaceDiscrete<States, Inputs, Outputs, T>& sys,
+    const QMat& q_weight,
+    const RMat& r_weight,
+    T tolerance = default_tolerance<T>() * T{100},
+    std::size_t max_iterations = 1000
+) {
+    return dlqr_gain(
+        sys.a,
+        sys.b,
+        q_weight,
+        r_weight,
+        tolerance,
+        max_iterations
+    );
+}
 
 } // namespace simkit::control

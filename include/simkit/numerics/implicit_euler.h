@@ -27,14 +27,14 @@ struct ImplicitEulerResult {
     std::size_t iterations = 0;
 };
 
-template <typename State>
+template <VecAnyReadable State>
 double implicit_euler_iteration_error(
     const State& previous,
     const State& current,
     double absoluteTolerance,
     double relativeTolerance
 ) {
-    constexpr std::size_t N = std::tuple_size_v<State>;
+    constexpr std::size_t N = vec_size_v<State>;
 
     double max_error = 0.0;
 
@@ -54,7 +54,8 @@ double implicit_euler_iteration_error(
     return max_error;
 }
 
-template <typename State, typename Dynamics>
+template <VecAnyReadable State, typename Dynamics>
+    requires VecAnyWritable<State>
 ImplicitEulerResult implicit_euler_step(
     Dynamics&& dynamics,
     double t,
@@ -63,24 +64,18 @@ ImplicitEulerResult implicit_euler_step(
     State& x_next,
     const SolverConfig& config
 ) {
-    constexpr std::size_t N = std::tuple_size_v<State>;
-
     State dx{};
     State candidate{};
 
     // Initial guess: explicit Euler.
     dynamics(t, x, dx);
 
-    for (std::size_t i = 0; i < N; ++i) {
-        x_next[i] = x[i] + dt * dx[i];
-    }
+    x_next = x + dt * dx;
 
     for (std::size_t iter = 0; iter < config.maxIterations; ++iter) {
         dynamics(t + dt, x_next, dx);
 
-        for (std::size_t i = 0; i < N; ++i) {
-            candidate[i] = x[i] + dt * dx[i];
-        }
+        candidate = x + dt * dx;
 
         const double error = implicit_euler_iteration_error(
             x_next,
@@ -103,6 +98,20 @@ ImplicitEulerResult implicit_euler_step(
         .converged = false,
         .iterations = config.maxIterations
     };
+}
+
+template <VecAnyReadable State, typename Dynamics>
+    requires VecAnyWritable<State>
+[[nodiscard]] constexpr State implicit_euler_step(
+    Dynamics&& dynamics,
+    double t,
+    double dt,
+    const State& x,
+    const SolverConfig& config
+) {
+    State x_next{};
+    implicit_euler_step(dynamics, t, dt, x, x_next, config);
+    return x_next;
 }
 
 template <DynamicModel M>

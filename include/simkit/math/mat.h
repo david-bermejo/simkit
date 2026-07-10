@@ -542,6 +542,67 @@ concept MatScalarCompatible =
     std::convertible_to<S, mat_value_t<M>>;
 
 // -----------------------------------------------------------------------------
+// Higher-level matrix concepts
+// -----------------------------------------------------------------------------
+
+template <typename M>
+concept MatSquareReadable =
+    MatAnyReadable<M> &&
+    (mat_rows_v<M> == mat_cols_v<M>);
+
+template <typename M>
+concept MatSquareWritable =
+    MatAnyWritable<M> &&
+    (mat_rows_v<M> == mat_cols_v<M>);
+
+template <typename A, typename B>
+concept SameMatScalarAs =
+    MatAnyReadable<A> &&
+    MatAnyReadable<B> &&
+    SameMatScalar<A, B>;
+
+template <typename A, typename B>
+concept MatMultipliable =
+    MatAnyReadable<A> &&
+    MatAnyReadable<B> &&
+    SameMatScalar<A, B> &&
+    (mat_cols_v<A> == mat_rows_v<B>);
+
+template <typename A, typename B, typename Out>
+concept MatProductWritable =
+    MatMultipliable<A, B> &&
+    MatAnyWritable<Out> &&
+    SameMatScalar<A, Out> &&
+    (mat_rows_v<Out> == mat_rows_v<A>) &&
+    (mat_cols_v<Out> == mat_cols_v<B>);
+
+template <typename A, typename B>
+concept MatAddable =
+    MatAnyReadable<A> &&
+    MatAnyReadable<B> &&
+    SameMatShape<A, B> &&
+    SameMatScalar<A, B>;
+
+template <typename A, typename B, typename Out>
+concept MatSumWritable =
+    MatAddable<A, B> &&
+    MatAnyWritable<Out> &&
+    SameMatShape<A, Out> &&
+    SameMatScalar<A, Out>;
+
+template <typename A, typename B, typename Out>
+concept MatDifferenceWritable =
+    MatSumWritable<A, B, Out>;
+
+template <typename A, typename Out>
+concept MatTransposeWritable =
+    MatAnyReadable<A> &&
+    MatAnyWritable<Out> &&
+    SameMatScalar<A, Out> &&
+    (mat_rows_v<Out> == mat_cols_v<A>) &&
+    (mat_cols_v<Out> == mat_rows_v<A>);
+
+// -----------------------------------------------------------------------------
 // Mat helpers
 // -----------------------------------------------------------------------------
 
@@ -873,6 +934,55 @@ template <MatAnyReadable M>
         out += m(i, i);
     }
 
+    return out;
+}
+
+template <MatAnyWritable M>
+    requires (mat_rows_v<M> == mat_cols_v<M>) &&
+             std::floating_point<mat_value_t<M>>
+constexpr void symmetrize(M& m) noexcept {
+    using T = mat_value_t<M>;
+
+    constexpr std::size_t N = mat_rows_v<M>;
+
+    for (std::size_t r = 0; r < N; ++r) {
+        for (std::size_t c = r + 1; c < N; ++c) {
+            const T value = T{0.5} * (m(r, c) + m(c, r));
+            m(r, c) = value;
+            m(c, r) = value;
+        }
+    }
+}
+
+template <MatAnyReadable M, MatAnyWritable Out>
+    requires (mat_rows_v<M> == mat_cols_v<M>) &&
+             SameMatShape<M, Out> &&
+             SameMatScalar<M, Out> &&
+             std::floating_point<mat_value_t<M>>
+constexpr void symmetrize(const M& m, Out& out) noexcept {
+    using T = mat_value_t<M>;
+
+    constexpr std::size_t N = mat_rows_v<M>;
+
+    for (std::size_t i = 0; i < N; ++i) {
+        out(i, i) = m(i, i);
+    }
+
+    for (std::size_t r = 0; r < N; ++r) {
+        for (std::size_t c = r + 1; c < N; ++c) {
+            const T value = T{0.5} * (m(r, c) + m(c, r));
+            out(r, c) = value;
+            out(c, r) = value;
+        }
+    }
+}
+
+template <MatAnyReadable M>
+    requires (mat_rows_v<M> == mat_cols_v<M>) &&
+             std::floating_point<mat_value_t<M>>
+[[nodiscard]] constexpr auto symmetrized(const M& m) noexcept {
+    Mat<mat_rows_v<M>, mat_cols_v<M>, mat_value_t<M>> out{};
+    symmetrize(m, out);
     return out;
 }
 
@@ -1840,50 +1950,5 @@ static_assert(MatWritable<Mat3View, 3, 3>);
 
 static_assert(MatReadable<Mat3ConstView, 3, 3>);
 static_assert(!MatWritable<Mat3ConstView, 3, 3>);
-
-static_assert(requires(Mat3 a, Mat3ConstView b) {
-    a = b;
-});
-
-static_assert(requires(Mat3View a, Mat3ConstView b) {
-    a = b;
-});
-
-static_assert(requires(Mat3 a) {
-    det(a);
-    inverse(a);
-});
-
-static_assert(requires(Mat3 a, Vec3 b) {
-    linsolve(a, b);
-});
-
-static_assert(requires(Mat3ConstView a) {
-    Mat3{a};
-});
-
-static_assert(requires(Mat3View a) {
-    Mat3{a};
-});
-
-static_assert(requires(Vec3ConstView b) {
-    Vec3{b};
-});
-
-static_assert(requires(Mat3ConstView a, Vec3ConstView b, Vec3 x) {
-    linsolve(a, b, x);
-});
-
-static_assert(requires(Mat3ConstView a, Mat3 out) {
-    inverse(a, out);
-});
-
-static_assert(requires(Mat3 A, Mat<3, 2> B, Mat<3, 2> X) {
-    linsolve(A, B, X);
-});
-
-static_assert(requires(Mat3 A, Mat<3, 2> B) {
-    linsolve(A, B);
-});
 
 } // namespace simkit
