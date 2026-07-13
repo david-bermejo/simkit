@@ -1014,60 +1014,523 @@ template <MatAnyReadable M>
     return true;
 }
 
-template <MatAnyReadable M>
-    requires (mat_rows_v<M> == mat_cols_v<M>) &&
-             std::floating_point<mat_value_t<M>>
-[[nodiscard]] constexpr bool is_positive_definite(
-    const M& m,
-    mat_value_t<M> tolerance = default_tolerance<mat_value_t<M>>()
-) noexcept {
-    using T = mat_value_t<M>;
-    constexpr std::size_t N = mat_rows_v<M>;
+// -----------------------------------------------------------------------------
+// Cholesky decomposition
+// -----------------------------------------------------------------------------
+//
+// Computes:
+//
+//     A = L L^T
+//
+// where A must be symmetric positive definite and L is lower triangular.
+//
+// The factorization fails when:
+// - A contains NaN or infinity.
+// - A is not symmetric within tolerance.
+// - A is not numerically positive definite.
+//
+// Output L is zeroed on failure.
+//
 
-    if (!is_finite(m)) {
+template <MatAnyReadable A, MatAnyWritable L>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             SameMatShape<A, L> &&
+             SameMatScalar<A, L> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] constexpr bool cholesky_decompose(
+    const A& a,
+    L& l,
+    mat_value_t<A> tolerance =
+        default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+
+    constexpr std::size_t N = mat_rows_v<A>;
+
+    if (!is_finite(a) ||
+        !detail::is_finite_scalar(tolerance) ||
+        tolerance < T{}) {
+        set_zero(l);
         return false;
     }
 
-    const T scale = detail::max_abs_entry(m);
+    const T scale = detail::max_abs_entry(a);
 
     if (scale <= T{}) {
+        set_zero(l);
         return false;
     }
 
-    const T threshold = tolerance * (scale > T{1} ? scale : T{1});
+    // Relative threshold. Unlike max(scale, 1), this preserves scale
+    // invariance for very small but otherwise valid SPD matrices.
+    const T threshold = tolerance * scale;
 
-    Mat<N, N, T> l{};
-    Vec<N, T> d{};
+    // Cholesky is defined for symmetric matrices. Check this here rather than
+    // silently using only one triangular half.
+    for (std::size_t r = 0; r < N; ++r) {
+        for (std::size_t c = r + 1; c < N; ++c) {
+            if (abs_value(a(r, c) - a(c, r)) > threshold) {
+                set_zero(l);
+                return false;
+            }
+        }
+    }
+
+    set_zero(l);
 
     for (std::size_t i = 0; i < N; ++i) {
-        for (std::size_t j = 0; j < i; ++j) {
-            T sum = m(i, j);
+        for (std::size_t j = 0; j <= i; ++j) {
+            T sum = a(i, j);
 
             for (std::size_t k = 0; k < j; ++k) {
-                sum -= l(i, k) * d[k] * l(j, k);
+                sum -= l(i, k) * l(j, k);
             }
 
-            if (abs_value(d[j]) <= threshold) {
+            if (!detail::is_finite_scalar(sum)) {
+                set_zero(l);
                 return false;
             }
 
-            l(i, j) = sum / d[j];
+            if (i == j) {
+                // This is the Cholesky pivot. It must be strictly positive.
+                // The threshold also rejects numerically singular SPD systems.
+                if (sum <= threshold) {
+                    set_zero(l);
+                    return false;
+                }
+
+                l(i, j) = sqrt_value(sum);
+
+                if (!detail::is_finite_scalar(l(i, j))) {
+                    set_zero(l);
+                    return false;
+                }
+            } else {
+                const T diagonal = l(j, j);
+
+                if (diagonal <= T{} ||
+                    !detail::is_finite_scalar(diagonal)) {
+                    set_zero(l);
+                    return false;
+                }
+
+                l(i, j) = sum / diagonal;
+            }
+        }
+    }
+
+    return is_finite(l);
+}
+
+template <MatAnyReadable A>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] inline auto cholesky_decompose(
+    const A& a,
+    mat_value_t<A> tolerance =
+        default_tolerance<mat_value_t<A>>()
+) {
+    using T = mat_value_t<A>;
+
+    constexpr std::size_t N = mat_rows_v<A>;
+
+    Mat<N, N, T> l{};
+
+    if (!cholesky_decompose(a, l, tolerance)) {
+        throw std::runtime_error{
+            "cholesky_decompose() failed: matrix is not numerically SPD."
+        };
+    }
+
+    return l;
+}
+
+// -----------------------------------------------------------------------------
+// Cholesky triangular solves
+// -----------------------------------------------------------------------------
+
+namespace detail {
+
+// Solves in place:
+//
+//     L L^T x = b
+//
+// The input/output vector x must initially contain b.
+// Preconditions:
+// - L is a valid lower-triangular Cholesky factor.
+// - Every diagonal entry of L is positive.
+//
+template <MatAnyReadable L, VecAnyWritable X>
+    requires (mat_rows_v<L> == mat_cols_v<L>) &&
+             (vec_size_v<X> == mat_rows_v<L>) &&
+             std::same_as<mat_value_t<L>, vec_value_t<X>>
+constexpr void solve_cholesky_in_place(
+    const L& l,
+    X& x
+) noexcept {
+    using T = mat_value_t<L>;
+
+    constexpr std::size_t N = mat_rows_v<L>;
+
+    // Forward substitution:
+    //
+    //     L y = b
+    //
+    // x stores y after this loop.
+    for (std::size_t i = 0; i < N; ++i) {
+        T sum = x[i];
+
+        for (std::size_t j = 0; j < i; ++j) {
+            sum -= l(i, j) * x[j];
         }
 
-        T diagonal = m(i, i);
+        x[i] = sum / l(i, i);
+    }
 
-        for (std::size_t k = 0; k < i; ++k) {
-            diagonal -= l(i, k) * l(i, k) * d[k];
+    // Backward substitution:
+    //
+    //     L^T x = y
+    //
+    for (std::size_t ii = N; ii-- > 0;) {
+        T sum = x[ii];
+
+        for (std::size_t j = ii + 1; j < N; ++j) {
+            sum -= l(j, ii) * x[j];
         }
 
-        if (diagonal <= threshold) {
+        x[ii] = sum / l(ii, ii);
+    }
+}
+
+// Matrix RHS version:
+//
+//     L L^T X = B
+//
+// X initially contains B. All RHS columns reuse the same factorization.
+template <MatAnyReadable L, MatAnyWritable X>
+    requires (mat_rows_v<L> == mat_cols_v<L>) &&
+             (mat_rows_v<X> == mat_rows_v<L>) &&
+             SameMatScalar<L, X>
+constexpr void solve_cholesky_in_place(
+    const L& l,
+    X& x
+) noexcept {
+    using T = mat_value_t<L>;
+
+    constexpr std::size_t N = mat_rows_v<L>;
+    constexpr std::size_t K = mat_cols_v<X>;
+
+    // Forward substitution: L Y = B.
+    for (std::size_t col = 0; col < K; ++col) {
+        for (std::size_t i = 0; i < N; ++i) {
+            T sum = x(i, col);
+
+            for (std::size_t j = 0; j < i; ++j) {
+                sum -= l(i, j) * x(j, col);
+            }
+
+            x(i, col) = sum / l(i, i);
+        }
+    }
+
+    // Backward substitution: L^T X = Y.
+    for (std::size_t col = 0; col < K; ++col) {
+        for (std::size_t ii = N; ii-- > 0;) {
+            T sum = x(ii, col);
+
+            for (std::size_t j = ii + 1; j < N; ++j) {
+                sum -= l(j, ii) * x(j, col);
+            }
+
+            x(ii, col) = sum / l(ii, ii);
+        }
+    }
+}
+
+} // namespace detail
+
+// -----------------------------------------------------------------------------
+// Solve using an existing Cholesky factor
+// -----------------------------------------------------------------------------
+
+template <MatAnyReadable L, VecAnyReadable B, VecAnyWritable X>
+    requires (mat_rows_v<L> == mat_cols_v<L>) &&
+             (vec_size_v<B> == mat_rows_v<L>) &&
+             (vec_size_v<X> == mat_rows_v<L>) &&
+             std::same_as<mat_value_t<L>, vec_value_t<B>> &&
+             std::same_as<mat_value_t<L>, vec_value_t<X>> &&
+             std::floating_point<mat_value_t<L>>
+[[nodiscard]] constexpr bool solve_cholesky(
+    const L& l,
+    const B& b,
+    X& x,
+    mat_value_t<L> tolerance =
+        default_tolerance<mat_value_t<L>>()
+) noexcept {
+    using T = mat_value_t<L>;
+
+    constexpr std::size_t N = mat_rows_v<L>;
+
+    if (!is_finite(l) ||
+        !is_finite(b) ||
+        !detail::is_finite_scalar(tolerance) ||
+        tolerance < T{}) {
+        set_zero(x);
+        return false;
+    }
+
+    T diagonal_scale{};
+
+    for (std::size_t i = 0; i < N; ++i) {
+        const T value = abs_value(l(i, i));
+
+        if (value > diagonal_scale) {
+            diagonal_scale = value;
+        }
+    }
+
+    if (diagonal_scale <= T{}) {
+        set_zero(x);
+        return false;
+    }
+
+    const T threshold = tolerance * diagonal_scale;
+
+    for (std::size_t i = 0; i < N; ++i) {
+        if (l(i, i) <= threshold) {
+            set_zero(x);
             return false;
         }
 
-        d[i] = diagonal;
+        x[i] = b[i];
+    }
+
+    detail::solve_cholesky_in_place(l, x);
+
+    if (!is_finite(x)) {
+        set_zero(x);
+        return false;
     }
 
     return true;
+}
+
+template <MatAnyReadable L, MatAnyReadable B, MatAnyWritable X>
+    requires (mat_rows_v<L> == mat_cols_v<L>) &&
+             (mat_rows_v<B> == mat_rows_v<L>) &&
+             (mat_rows_v<X> == mat_rows_v<L>) &&
+             (mat_cols_v<X> == mat_cols_v<B>) &&
+             SameMatScalar<L, B> &&
+             SameMatScalar<L, X> &&
+             std::floating_point<mat_value_t<L>>
+[[nodiscard]] constexpr bool solve_cholesky(
+    const L& l,
+    const B& b,
+    X& x,
+    mat_value_t<L> tolerance =
+        default_tolerance<mat_value_t<L>>()
+) noexcept {
+    using T = mat_value_t<L>;
+
+    constexpr std::size_t N = mat_rows_v<L>;
+
+    if (!is_finite(l) ||
+        !is_finite(b) ||
+        !detail::is_finite_scalar(tolerance) ||
+        tolerance < T{}) {
+        set_zero(x);
+        return false;
+    }
+
+    T diagonal_scale{};
+
+    for (std::size_t i = 0; i < N; ++i) {
+        const T value = abs_value(l(i, i));
+
+        if (value > diagonal_scale) {
+            diagonal_scale = value;
+        }
+    }
+
+    if (diagonal_scale <= T{}) {
+        set_zero(x);
+        return false;
+    }
+
+    const T threshold = tolerance * diagonal_scale;
+
+    for (std::size_t i = 0; i < N; ++i) {
+        if (l(i, i) <= threshold) {
+            set_zero(x);
+            return false;
+        }
+    }
+
+    assign(b, x);
+    detail::solve_cholesky_in_place(l, x);
+
+    if (!is_finite(x)) {
+        set_zero(x);
+        return false;
+    }
+
+    return true;
+}
+
+// -----------------------------------------------------------------------------
+// SPD linear system solver
+// -----------------------------------------------------------------------------
+//
+// Solves:
+//
+//     A X = B
+//
+// where A must be symmetric positive definite.
+//
+// The matrix is factorized once:
+//
+//     A = L L^T
+//
+// and the factor is reused for every RHS column.
+//
+
+template <MatAnyReadable A, VecAnyReadable B, VecAnyWritable X>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             (vec_size_v<B> == mat_rows_v<A>) &&
+             (vec_size_v<X> == mat_rows_v<A>) &&
+             std::same_as<mat_value_t<A>, vec_value_t<B>> &&
+             std::same_as<mat_value_t<A>, vec_value_t<X>> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] constexpr bool solve_spd(
+    const A& a,
+    const B& b,
+    X& x,
+    mat_value_t<A> tolerance =
+        default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+
+    constexpr std::size_t N = mat_rows_v<A>;
+
+    if (!is_finite(b)) {
+        set_zero(x);
+        return false;
+    }
+
+    Mat<N, N, T> l{};
+
+    if (!cholesky_decompose(a, l, tolerance)) {
+        set_zero(x);
+        return false;
+    }
+
+    for (std::size_t i = 0; i < N; ++i) {
+        x[i] = b[i];
+    }
+
+    detail::solve_cholesky_in_place(l, x);
+
+    if (!is_finite(x)) {
+        set_zero(x);
+        return false;
+    }
+
+    return true;
+}
+
+template <MatAnyReadable A, MatAnyReadable B, MatAnyWritable X>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             (mat_rows_v<B> == mat_rows_v<A>) &&
+             (mat_rows_v<X> == mat_rows_v<A>) &&
+             (mat_cols_v<X> == mat_cols_v<B>) &&
+             SameMatScalar<A, B> &&
+             SameMatScalar<A, X> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] constexpr bool solve_spd(
+    const A& a,
+    const B& b,
+    X& x,
+    mat_value_t<A> tolerance =
+        default_tolerance<mat_value_t<A>>()
+) noexcept {
+    using T = mat_value_t<A>;
+
+    constexpr std::size_t N = mat_rows_v<A>;
+
+    if (!is_finite(b)) {
+        set_zero(x);
+        return false;
+    }
+
+    Mat<N, N, T> l{};
+
+    if (!cholesky_decompose(a, l, tolerance)) {
+        set_zero(x);
+        return false;
+    }
+
+    assign(b, x);
+    detail::solve_cholesky_in_place(l, x);
+
+    if (!is_finite(x)) {
+        set_zero(x);
+        return false;
+    }
+
+    return true;
+}
+
+template <MatAnyReadable A, VecAnyReadable B>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             (vec_size_v<B> == mat_rows_v<A>) &&
+             std::same_as<mat_value_t<A>, vec_value_t<B>> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] inline auto solve_spd(
+    const A& a,
+    const B& b,
+    mat_value_t<A> tolerance =
+        default_tolerance<mat_value_t<A>>()
+) {
+    using T = mat_value_t<A>;
+
+    constexpr std::size_t N = mat_rows_v<A>;
+
+    Vec<N, T> x{};
+
+    if (!solve_spd(a, b, x, tolerance)) {
+        throw std::runtime_error{
+            "solve_spd() failed: matrix is not numerically SPD."
+        };
+    }
+
+    return x;
+}
+
+template <MatAnyReadable A, MatAnyReadable B>
+    requires (mat_rows_v<A> == mat_cols_v<A>) &&
+             (mat_rows_v<B> == mat_rows_v<A>) &&
+             SameMatScalar<A, B> &&
+             std::floating_point<mat_value_t<A>>
+[[nodiscard]] inline auto solve_spd(
+    const A& a,
+    const B& b,
+    mat_value_t<A> tolerance =
+        default_tolerance<mat_value_t<A>>()
+) {
+    using T = mat_value_t<A>;
+
+    constexpr std::size_t N = mat_rows_v<A>;
+    constexpr std::size_t K = mat_cols_v<B>;
+
+    Mat<N, K, T> x{};
+
+    if (!solve_spd(a, b, x, tolerance)) {
+        throw std::runtime_error{
+            "solve_spd() failed: matrix is not numerically SPD."
+        };
+    }
+
+    return x;
 }
 
 template <MatAnyReadable M>
@@ -1075,10 +1538,26 @@ template <MatAnyReadable M>
              std::floating_point<mat_value_t<M>>
 [[nodiscard]] constexpr bool is_symmetric_positive_definite(
     const M& m,
-    mat_value_t<M> tolerance = default_tolerance<mat_value_t<M>>()
+    mat_value_t<M> tolerance =
+        default_tolerance<mat_value_t<M>>()
 ) noexcept {
-    return is_symmetric(m, tolerance) &&
-           is_positive_definite(m, tolerance);
+    using T = mat_value_t<M>;
+
+    constexpr std::size_t N = mat_rows_v<M>;
+
+    Mat<N, N, T> l{};
+    return cholesky_decompose(m, l, tolerance);
+}
+
+template <MatAnyReadable M>
+    requires (mat_rows_v<M> == mat_cols_v<M>) &&
+             std::floating_point<mat_value_t<M>>
+[[nodiscard]] constexpr bool is_positive_definite(
+    const M& m,
+    mat_value_t<M> tolerance =
+        default_tolerance<mat_value_t<M>>()
+) noexcept {
+    return is_symmetric_positive_definite(m, tolerance);
 }
 
 template <MatAnyReadable M>
@@ -1086,7 +1565,8 @@ template <MatAnyReadable M>
              std::floating_point<mat_value_t<M>>
 [[nodiscard]] constexpr bool is_spd(
     const M& m,
-    mat_value_t<M> tolerance = default_tolerance<mat_value_t<M>>()
+    mat_value_t<M> tolerance =
+        default_tolerance<mat_value_t<M>>()
 ) noexcept {
     return is_symmetric_positive_definite(m, tolerance);
 }

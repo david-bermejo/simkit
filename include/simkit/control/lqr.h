@@ -37,7 +37,7 @@ namespace simkit::control {
 // subspace associated with the eigenvalues in the open left half-plane.
 //
 // Preconditions for a stabilizing solution:
-// - R must be nonsingular, normally symmetric positive definite.
+// - R must be symmetric positive definite.
 // - (A, B) must be stabilizable.
 // - (Q^(1/2), A) must be detectable.
 // - The Hamiltonian must have no eigenvalues on the imaginary axis.
@@ -73,19 +73,25 @@ template <
     constexpr std::size_t M = mat_cols_v<BMat>;
     constexpr std::size_t HN = 2 * N;
 
-    if (!is_finite(a) || !is_finite(b) || !is_finite(q_weight) || !is_finite(r_weight)) {
+    if (!is_finite(a) ||
+        !is_finite(b) ||
+        !is_finite(q_weight) ||
+        !is_finite(r_weight)) {
         set_zero(k);
         set_zero(p);
         return false;
     }
 
-    // R^{-1} B^T, computed as a solve instead of explicitly inverting R.
+    // X = R^{-1} B^T, computed by solving the SPD system:
+    //
+    //     R X = B^T
+    //
     Mat<M, N, T> bt{};
     transpose(b, bt);
 
     Mat<M, N, T> r_inv_bt{};
 
-    if (!linsolve(r_weight, bt, r_inv_bt, tolerance)) {
+    if (!solve_spd(r_weight, bt, r_inv_bt, tolerance)) {
         set_zero(k);
         set_zero(p);
         return false;
@@ -94,6 +100,7 @@ template <
     // G = B R^{-1} B^T.
     Mat<N, N, T> g{};
     multiply(b, r_inv_bt, g);
+    symmetrize(g);
 
     // Hamiltonian matrix.
     Mat<HN, HN, T> h{};

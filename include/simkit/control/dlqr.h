@@ -85,12 +85,12 @@ template <
         const auto p_a = p * a;
         const auto p_b = p * b;
 
-        const auto s = r_weight + b_t * p_b;
+        const auto s = symmetrized(r_weight + b_t * p_b);
         const auto rhs = b_t * p_a;
 
         Mat<M, N, T> k_iter{};
 
-        if (!linsolve(s, rhs, k_iter, tolerance)) {
+        if (!solve_spd(s, rhs, k_iter, tolerance)) {
             result.p = p;
             result.iterations = iter;
             result.converged = false;
@@ -134,10 +134,10 @@ template <
     const auto p_final_a = result.p * a;
     const auto p_final_b = result.p * b;
 
-    const auto s_final = r_weight + b_t * p_final_b;
+    const auto s_final = symmetrized(r_weight + b_t * p_final_b);
     const auto rhs_final = b_t * p_final_a;
 
-    if (!linsolve(s_final, rhs_final, result.k, tolerance)) {
+    if (!solve_spd(s_final, rhs_final, result.k, tolerance)) {
         set_zero(result.k);
     }
 
